@@ -1,0 +1,48 @@
+{
+ "objective": 685.1003,
+ "stats": {
+  "per_scenario_B": [
+   688.1242,
+   693.8818,
+   663.4838
+  ],
+  "expected_B": 683.4035,
+  "stoch_ev_profit_mean": 687.8366,
+  "stoch_eev": 772.7873,
+  "stoch_true_vss": -89.3838
+ },
+ "flows": {
+  "PV Generation": 6381.56,
+  "Electricity Demand": 3500.0,
+  "Heating Demand": 5500.0,
+  "Cooling Demand": 1400.0,
+  "Buy Price": 920.44,
+  "Sell Price": 552.26,
+  "Thermal Price": 486.67,
+  "PV → Load": 1220.3,
+  "PV → Grid": 1669.99,
+  "PV → Battery": 2476.89,
+  "PV → Heat Pump (heating)": 713.17,
+  "PV → Heat Pump (cooling)": 301.22,
+  "Grid → Load": 929.05,
+  "Grid → Battery": 1999.21,
+  "Grid → Heat Pump (heating)": 3.59,
+  "Grid → Heat Pump (cooling)": 9.16,
+  "Battery → Load": 1350.65,
+  "Battery → Grid": 1111.71,
+  "Battery → Heat Pump (heating)": 1128.16,
+  "Battery → Heat Pump (cooling)": 39.62,
+  "Battery charge": 4476.1,
+  "Battery discharge": 3630.14,
+  "Battery SOE": 36177.82,
+  "Heat Pump → Heating Load + Buffer Tank": 5534.76,
+  "Heat Pump → Cooling Load": 1400.0,
+  "Heat Pump → Buffer Tank": 3653.58,
+  "Buffer Tank → Heating Load": 3618.82,
+  "Buffer Tank SOE": 66635.78,
+  "Revenue": 166.97,
+  "Cost": 169.42,
+  "Savings": 605.36,
+  "Net profit": -2.46
+ }
+}

@@ -10,3 +10,8 @@ build/
 
 # VS Code — local settings
 .vscode/settings.json
+
+# GREENADVISE runtime files
+GREENADVISE/models/
+tests/out/
+*.log

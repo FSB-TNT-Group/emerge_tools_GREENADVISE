@@ -1,0 +1,52 @@
+{
+ "financial": {
+  "Technologies Used": "PV",
+  "Fuel saving: heat from the heat pump [€]": 0.0,
+  "Savings: RES → Load [€]": 133.55,
+  "Savings: Battery → Load [€]": 0.0,
+  "Earnings: RES → Grid [€]": 266.8,
+  "Earnings: Battery → Grid [€]": 0.0,
+  "Cost: Grid → Heat Pump (heating) [€]": 0.0,
+  "Cost: Grid → Heat Pump (cooling) [€]": 0.0,
+  "Cost: Grid → Battery [€]": 0.0,
+  "Annual benefit [€]": 400.35,
+  "Info: Grid → Load, paid with and without the investment [€]": 245.85,
+  "OPEX PV [€/year]": 70.0,
+  "Total OPEX [€/year]": 70.0,
+  "Total CAPEX [€]": 6500.0,
+  "Total OPEX (20 years) [€]": 1400.0,
+  "Total Cost [€]": 7900.0,
+  "Total benefit (20 years) [€]": 8007.03,
+  "Benefit - OPEX (20 years) [€]": 6607.03,
+  "ROI (20 years) [%]": 1.65,
+  "Payback Time [years]": 19.68,
+  "Bill check: bill without − bill with investment [€]": 400.35,
+  "Self-sufficiency [%]": 37.39,
+  "RES self-consumption [%]": 20.25
+ },
+ "emissions": {
+  "Grid CO₂ factor [kg/kWh]": 0.327,
+  "CO₂ avoided: RES → Load (grid avoided) [kg]": 427.97,
+  "CO₂ before (no investment) [kg]": 1144.5,
+  "CO₂ after (grid imports + old heating still used) [kg]": 716.53,
+  "CO₂ saved [kg]": 427.97,
+  "CO₂ reduction [%]": 37.39,
+  "CO₂ price [€/kg]": 0.07,
+  "CO₂ saved [€]": 29.96,
+  "Health benefit (particulate matter + toxicity) [€]": 4.06,
+  "Info: export credit, not included [kg]": 1685.21
+ },
+ "flows": {
+  "PV Generation": 6462.34,
+  "PV → Load": 1308.78,
+  "PV → Grid": 5153.56,
+  "Grid → Load": 2191.22,
+  "Electricity Demand": 3500.0,
+  "Buy Price": 909.07,
+  "Sell Price": 545.44,
+  "Revenue": 266.8,
+  "Cost": 245.85,
+  "Savings": 133.55,
+  "Net profit": 20.95
+ }
+}

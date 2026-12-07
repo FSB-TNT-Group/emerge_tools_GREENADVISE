@@ -1,4 +1,4 @@
-# Python 3.11+
+# GREENADVISE V1.2.4 - Python 3.11+ (the portable package uses 3.12)
 
 # PyTorch CPU-only wheels (comment out or replace with GPU version if needed)
 # For NVIDIA GPU support, remove the line below and run manually:
@@ -14,6 +14,4 @@ pyomo==6.9.5
 requests==2.32.5
 openpyxl==3.1.5
 scipy==1.17.0
-numpy-financial==1.0.0
-reportlab==4.5.1
 torch==2.7.0

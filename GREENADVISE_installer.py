@@ -1,13 +1,12 @@
 """
-GREENADVISE V1.1 - First-Time Setup Installer
+GREENADVISE V1.2.4 - First-Time Setup Installer
 Run once before launching the app:
     python GREENADVISE_installer.py
 
 Pinned package versions (tested and confirmed working):
   PyQt5 5.15.11, PyQtWebEngine 5.15.7, matplotlib 3.10.9,
   numpy 2.3.5, pandas 2.3.3, pyomo 6.9.5, requests 2.32.5,
-  openpyxl 3.1.5, scipy 1.17.0, numpy-financial 1.0.0,
-  reportlab 4.5.1, torch 2.7.0 (CPU)
+  openpyxl 3.1.5, scipy 1.17.0, torch 2.7.0 (CPU)
 
 To upgrade to newer versions, update the version strings below
 and re-run this script.
@@ -33,8 +32,6 @@ PACKAGES = [
     ("requests==2.32.5",        "requests",                 "HTTP client — Renewables.ninja API calls",                     []),
     ("openpyxl==3.1.5",         "openpyxl",                 "Excel file support — export results to .xlsx",                 []),
     ("scipy==1.17.0",           "scipy",                    "Scientific computing — used internally by Pyomo",              []),
-    ("numpy-financial==1.0.0",  "numpy_financial",           "Financial functions — ROIcalculations in results",       []),
-    ("reportlab==4.5.1",        "reportlab",                "PDF report generation — export optimization results to PDF",   []),
     # PyTorch CPU-only (~250 MB). For NVIDIA GPU support run manually:
     #   pip install torch --index-url https://download.pytorch.org/whl/cu121
     ("torch==2.7.0",            "torch",                    "PyTorch — LSTM-VAE neural network for stochastic scenarios",
@@ -217,7 +214,7 @@ def install_package(pip_spec, extra_args=None):
 def main():
     print()
     separator("=")
-    print("  GREENADVISE V1.1  —  First-Time Setup Installer")
+    print("  GREENADVISE V1.2.4  —  First-Time Setup Installer")
     separator("=")
     print()
 
