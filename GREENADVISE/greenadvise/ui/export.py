@@ -477,9 +477,10 @@ def write_sweep(path, points, settings):
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Sweep settings"
-    for row in (("Setting", "Value"), ("From [kWh]", settings.e_min), ("To [kWh]", settings.e_max),
-                ("Step [kWh]", settings.step), ("Battery CapEX [€/kWh]", settings.capex_per_kwh),
-                ("C-rate [kW per kWh]", settings.c_rate),
+    for row in (("Setting", "Value"), ("Capacity from [kWh]", settings.e_min), ("Capacity to [kWh]", settings.e_max),
+                ("Capacity step [kWh]", settings.step), ("Battery CapEX [€/kWh]", settings.capex_per_kwh),
+                ("Power from [kW]", settings.p_min), ("Power to [kW]", settings.p_max),
+                ("Power step [kW]", settings.p_step), ("Battery CapEX [€/kW]", settings.capex_per_kw),
                 ("Battery replacements (CapEX counted)", kpi.BATTERY_REPLACEMENTS), ("Years", kpi.YEARS),
                 ("Date", datetime.date.today().isoformat())):
         ws.append(row)

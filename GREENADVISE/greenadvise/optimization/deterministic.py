@@ -341,12 +341,17 @@ def _setup_solver():
     return solver
 
 
-def solve(preparator, should_stop=lambda: False):
-    """Builds the model, runs CBC, checks the status and returns extract_results(model) (no Qt).
-    The objective value is left in preparator.objective. Raises Cancelled or SolveError."""
+def build(preparator):
+    return preparator.add_constraints_and_objective(preparator.create_model_variables(pye.ConcreteModel(), preparator))
+
+
+def solve(preparator, should_stop=lambda: False, model=None):
+    """Builds the model (unless a built one is given), runs CBC, checks the status and returns
+    extract_results(model) (no Qt). The objective value is left in preparator.objective. Raises Cancelled or SolveError."""
     if should_stop():
         raise Cancelled("Optimization cancelled by user.")
-    model = preparator.add_constraints_and_objective(preparator.create_model_variables(pye.ConcreteModel(), preparator))
+    if model is None:
+        model = build(preparator)
     result = _setup_solver().solve(model, tee=False)
     if should_stop():
         raise Cancelled("Optimization cancelled by user.")

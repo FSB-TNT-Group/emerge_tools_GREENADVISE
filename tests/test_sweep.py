@@ -1,4 +1,5 @@
-"""Battery size sweep (core/sweep.py): one sweep point equals the ordinary run of the same size.
+"""Battery size sweep (core/sweep.py): one sweep point equals the ordinary run of the same battery, also when the
+model is built once and only the battery capacity and power change between the points.
 
 Case: T5_B (PV 10 kW, 23,750 kWh demand, battery 15 kWh / 7.5 kW / 1,500 €, grid limit 4.6 kW).
 
@@ -20,49 +21,66 @@ class Sweep(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sel, cls.meta = harness.CASES["T5_B"]()
-        cls.settings = sweep.SweepSettings(e_min=0, e_max=30, step=5, capex_per_kwh=1500 / 15, c_rate=7.5 / 15)
+        cls.settings = sweep.SweepSettings(e_min=0, e_max=20, step=5, capex_per_kwh=1500 / 15,
+                                           p_min=2.5, p_max=7.5, p_step=2.5)
         cls.points = sweep.run_sweep(cls.sel, cls.meta, cls.settings)
-        cls.at = {p.capacity_kwh: p for p in cls.points}
+        cls.at = {(p.capacity_kwh, p.power_kw): p for p in cls.points}
 
-    def test_sizes(self):
-        self.assertEqual([p.capacity_kwh for p in self.points], [0, 5, 10, 15, 20, 25, 30])
+    def test_grid(self):
+        self.assertEqual(sweep.powers(self.settings), [2.5, 5.0, 7.5])
+        self.assertEqual(list(self.at), [(0, 0)] + [(e, q) for e in (5, 10, 15, 20) for q in (2.5, 5.0, 7.5)])
         self.assertTrue(all(p.ok for p in self.points))
+        self.assertEqual(sweep.powers(sweep.SweepSettings(0, 1)), [0.5 + 2 * k for k in range(10)] + [20.0])
 
-    def test_entered_size_equals_normal_run(self):
-        fin, p = normal_run(self.sel, self.meta), self.at[15]
+    def test_entered_battery_equals_normal_run(self):
+        """(15 kWh, 7.5 kW) is solved in the model built for (5 kWh, 2.5 kW): only the parameters changed."""
+        fin, p = normal_run(self.sel, self.meta), self.at[15, 7.5]
         self.assertAlmostEqual(p.annual_benefit, fin["_benefit"], delta=0.01)
         self.assertAlmostEqual(p.total_capex, fin["_capex"], delta=0.01)
         self.assertAlmostEqual(p.roi_pct, fin["ROI (20 years) [%]"], delta=0.01)
         self.assertAlmostEqual(p.payback_years, fin["Payback Time [years]"], delta=0.01)
         self.assertAlmostEqual(p.battery_capex, 1500, delta=0.01)
+        self.assertAlmostEqual(p.objective, harness.solve_det.last_objective, delta=1e-4)
+
+    def test_reused_model_equals_new_model(self):
+        fresh = sweep.run_point(self.sel, self.meta, 10, 5.0, self.settings)          # no cache: built for this point
+        self.assertAlmostEqual(fresh.objective, self.at[10, 5.0].objective, delta=1e-4)
+        self.assertAlmostEqual(fresh.annual_benefit, self.at[10, 5.0].annual_benefit, delta=0.01)
 
     def test_zero_equals_run_without_battery(self):
         sel, meta = harness.CASES["T5_B"]()
         harness.set_battery(sel, meta)
-        fin, p = normal_run(sel, meta), self.at[0]
+        fin, p = normal_run(sel, meta), self.at[0, 0]
         self.assertAlmostEqual(p.annual_benefit, fin["_benefit"], delta=0.01)
         self.assertAlmostEqual(p.total_capex, fin["_capex"], delta=0.01)
         self.assertAlmostEqual(p.marginal_benefit, 0.0, delta=1e-9)
         self.assertEqual(p.cycles_per_year, 0.0)
 
-    def test_c_rate_kept(self):
-        self.assertAlmostEqual(self.at[30].power_kw, 2 * 7.5)
-        sel, meta = sweep.make_inputs(self.sel, self.meta, 30, self.settings)
-        self.assertEqual(float(sel["Battery Inputs"]["rated_power"]), 15.0)
-        self.assertEqual(float(meta["Battery Inputs"]["capex"]), 3000.0)
+    def test_inputs_of_a_point(self):
+        st = sweep.SweepSettings(0, 30, capex_per_kwh=100, capex_per_kw=50)
+        sel, meta = sweep.make_inputs(self.sel, self.meta, 30, 12.5, st)
+        self.assertEqual(float(sel["Battery Inputs"]["rated_power"]), 12.5)
+        self.assertEqual(float(meta["Battery Inputs"]["capex"]), 30 * 100 + 12.5 * 50)
         self.assertEqual(self.sel["Battery Inputs"]["capacity"], "15")      # original untouched
 
-    def test_objective_does_not_fall_with_size(self):
-        obj = [p.objective for p in self.points]
-        for a, b in zip(obj, obj[1:]):
-            self.assertGreaterEqual(b, a - 1e-6)
+    def test_objective_does_not_fall_with_capacity_or_power(self):
+        for q in (2.5, 5.0, 7.5):
+            obj = [self.at[e, q].objective for e in (5, 10, 15, 20)]
+            for a, b in zip(obj, obj[1:]):
+                self.assertGreaterEqual(b, a - 1e-6, msg=f"{q} kW")
+        for e in (5, 10, 15, 20):
+            obj = [self.at[e, q].objective for q in (2.5, 5.0, 7.5)]
+            for a, b in zip(obj, obj[1:]):
+                self.assertGreaterEqual(b, a - 1e-6, msg=f"{e} kWh")
 
     def test_reported_benefit_drops_are_only_warned(self):
         """Reported B may fall with size (B→HP bias, manual 4.6): a warning, not a failure."""
-        for a, b in zip(self.points, self.points[1:]):
-            if b.annual_benefit < a.annual_benefit - 1.0:
-                warnings.warn(f"reported benefit falls {a.capacity_kwh:g} → {b.capacity_kwh:g} kWh: "
-                              f"{a.annual_benefit:.2f} → {b.annual_benefit:.2f} €")
+        for q in (2.5, 5.0, 7.5):
+            for e1, e2 in ((5, 10), (10, 15), (15, 20)):
+                a, b = self.at[e1, q], self.at[e2, q]
+                if b.annual_benefit < a.annual_benefit - 1.0:
+                    warnings.warn(f"reported benefit falls {e1} → {e2} kWh at {q:g} kW: "
+                                  f"{a.annual_benefit:.2f} → {b.annual_benefit:.2f} €")
 
     def test_best_and_flat_range(self):
         b = sweep.best(self.points)
@@ -75,13 +93,13 @@ class Sweep(unittest.TestCase):
         sel, meta = harness.CASES["T5_B"]()
         for d in (sel, meta):
             d["Battery Inputs"] = {"efficiency": "90", "sweep": True}        # saved with 'Sweep optimization'
-        p = sweep.run_point(sel, meta, 15, self.settings)
-        self.assertAlmostEqual(p.annual_benefit, self.at[15].annual_benefit, delta=0.01)
-        self.assertAlmostEqual(p.net_20y, self.at[15].net_20y, delta=0.01)
+        p = sweep.run_point(sel, meta, 15, 7.5, self.settings)
+        self.assertAlmostEqual(p.annual_benefit, self.at[15, 7.5].annual_benefit, delta=0.01)
+        self.assertAlmostEqual(p.net_20y, self.at[15, 7.5].net_20y, delta=0.01)
 
     def test_stop_after_three_points(self):
         done = []
-        pts = sweep.run_sweep(self.sel, self.meta, sweep.SweepSettings(0, 10),
+        pts = sweep.run_sweep(self.sel, self.meta, sweep.SweepSettings(0, 10, p_min=5, p_max=5),
                               on_progress=lambda k, n, p: done.append(k), should_stop=lambda: len(done) >= 3)
         self.assertEqual(len(pts), 3)
 
@@ -89,8 +107,10 @@ class Sweep(unittest.TestCase):
 class Validation(unittest.TestCase):
     def test_bad_settings(self):
         sel, meta = harness.CASES["T5_B"]()
-        for s in (sweep.SweepSettings(5, 5), sweep.SweepSettings(-1, 5), sweep.SweepSettings(0, 60),
-                  sweep.SweepSettings(0, 10, capex_per_kwh=-1)):
+        for s in (sweep.SweepSettings(5, 5), sweep.SweepSettings(-1, 5), sweep.SweepSettings(0, 100, p_step=0.5),
+                  sweep.SweepSettings(0, 10, capex_per_kwh=-1), sweep.SweepSettings(0, 10, capex_per_kw=-1),
+                  sweep.SweepSettings(0, 10, p_min=0), sweep.SweepSettings(0, 10, p_min=5, p_max=4),
+                  sweep.SweepSettings(0, 10, p_step=0)):
             with self.assertRaises(ValueError, msg=s):
                 sweep.validate(sel, s)
 
@@ -101,16 +121,14 @@ class Validation(unittest.TestCase):
             sweep.validate(sel, sweep.SweepSettings(0, 10))
         sel["Battery Inputs"] = {"efficiency": "90", "sweep": True}          # saved for a sweep: no size needed
         sweep.validate(sel, sweep.SweepSettings(0, 10))
-        with self.assertRaisesRegex(ValueError, "C-rate"):
-            sweep.validate(sel, sweep.SweepSettings(0, 10, c_rate=0))
 
     def test_defaults_and_sweep_only_battery(self):
         d = sweep.default_settings({"capacity": "5", "rated_power": "2.5"})
-        self.assertEqual((d.e_min, d.e_max, d.step, d.c_rate), (0, 10, 1, 0.5))
+        self.assertEqual((d.e_min, d.e_max, d.step, d.p_min, d.p_max), (0, 10, 1, 0.5, 20.0))
         d = sweep.default_settings({"efficiency": "90", "sweep": True})
-        self.assertEqual((d.e_max, d.c_rate), (20, 0.5))
+        self.assertEqual(d.e_max, 20)
         sel = {"Battery Inputs": {"efficiency": "90", "sweep": True}}
-        out, _ = sweep.make_inputs(sel, {"Battery Inputs": dict(sel["Battery Inputs"])}, 4, sweep.SweepSettings(0, 8, c_rate=0.25))
+        out, _ = sweep.make_inputs(sel, {"Battery Inputs": dict(sel["Battery Inputs"])}, 4, 1, sweep.SweepSettings(0, 8))
         self.assertEqual(out["Battery Inputs"], {"efficiency": "90", "capacity": "4", "rated_power": "1", "capex": "1600"})
 
     def test_battery_dialog_sweep_checkbox(self):
@@ -153,7 +171,7 @@ class SweepWindows(unittest.TestCase):
     def test_results_window_and_summary(self):
         from PyQt5.QtWidgets import QWidget
         from greenadvise.ui.sweep_results import SweepResultsDialog
-        meta = {"Battery Sweep": {"e_min": 0, "e_max": 3, "step": 1, "capex_per_kwh": 400.0, "c_rate": 0.5}}
+        meta = {"Battery Sweep": {"e_min": 0, "e_max": 3, "step": 1, "capex_per_kwh": 400.0}}
         sel = {"Battery Inputs": {"capacity": "2", "rated_power": "1"}}
         d = SweepResultsDialog(QWidget(), fake_points(), sel, meta)
         self.assertEqual(d.selected_point().capacity_kwh, 2)          # best row preselected
@@ -164,8 +182,8 @@ class SweepWindows(unittest.TestCase):
     def test_summary_texts(self):
         from greenadvise.ui.sweep_results import summary
         s = sweep.SweepSettings(0, 3)
-        self.assertIn("Most profitable size: <b>2 kWh</b>", summary(fake_points(), s, 2))
-        self.assertIn("from 2 to 3 kWh", summary(fake_points(), s, 2))
+        self.assertIn("Most profitable battery: <b>2 kWh, 1 kW</b>", summary(fake_points(), s, 2))
+        self.assertIn("Capacities from 2 to 3 kWh", summary(fake_points(), s, 2))
         none = fake_points()
         none[0].net_20y = 999.0
         self.assertIn("does not pay off", summary(none, s, 2))
@@ -218,13 +236,9 @@ class SweepWindows(unittest.TestCase):
         return PrepareData(Ws()).run_input_selection_flow(QWidget())
 
     @staticmethod
-    def _field(d, label):
-        from PyQt5.QtWidgets import QFormLayout
-        for form in d.findChildren(QFormLayout):
-            for r in range(form.rowCount()):
-                lab = form.itemAt(r, QFormLayout.LabelRole)
-                if lab and lab.widget() and lab.widget().text() == label:
-                    return form.itemAt(r, QFormLayout.FieldRole).widget()
+    def _field(d, key):
+        from PyQt5.QtWidgets import QLineEdit
+        return d.findChild(QLineEdit, f"sweep_{key}")
 
     def test_select_inputs_sweep_mode(self):
         from PyQt5.QtWidgets import QCheckBox
@@ -232,15 +246,16 @@ class SweepWindows(unittest.TestCase):
 
         def act(d):
             next(cb for cb in d.findChildren(QCheckBox) if cb.text().startswith("Battery size sweep")).click()
-            seen["to"], seen["c"] = self._field(d, "To (kWh):").text(), self._field(d, "C-rate (kW per kWh):").text()
-            self._field(d, "Step (kWh):").setText("2")
-            self._field(d, "C-rate (kW per kWh):").setText("0.25")
+            seen["to"], seen["p"] = self._field(d, "e_max").text(), self._field(d, "p_max").text()
+            self._field(d, "step").setText("2")
+            self._field(d, "p_step").setText("5")
+            self._field(d, "capex_per_kw").setText("100")
 
         out = self._select_inputs({"capacity": "5", "rated_power": "2.5", "efficiency": "90", "capex": "2000"}, act)
-        self.assertEqual((seen["to"], seen["c"]), ("10", "0.5"))       # To = 2 × 5 kWh, C-rate 2.5 / 5
+        self.assertEqual((seen["to"], seen["p"]), ("10", "20"))        # To = 2 × 5 kWh; power up to 20 kW
         s = out["input_metadata"]["Battery Sweep"]
         self.assertEqual(out["input_metadata"]["model_type"], "battery_sweep")
-        self.assertEqual((s["e_max"], s["step"], s["c_rate"]), (10, 2, 0.25))
+        self.assertEqual((s["e_max"], s["step"], s["p_step"], s["capex_per_kw"]), (10, 2, 5.0, 100.0))
         self.assertIn("Battery Inputs", out["selected_inputs"])
 
     def test_sweep_only_battery_starts_in_sweep_mode(self):
@@ -275,7 +290,8 @@ class EndToEnd(unittest.TestCase):
         win = ResultPanelsInStep._window(None)        # the four result panels without MainWindow's web engine
         sel, meta = harness.CASES["T5_B"]()
         meta["model_type"] = "battery_sweep"
-        meta["Battery Sweep"] = {"e_min": 14, "e_max": 15, "step": 1, "capex_per_kwh": 100.0, "c_rate": 0.5}
+        meta["Battery Sweep"] = {"e_min": 14, "e_max": 15, "step": 1, "capex_per_kwh": 100.0,
+                                 "p_min": 7.5, "p_max": 7.5}
         win.selected_inputs, win.input_metadata = sel, meta
         SweepPopup(win, sel, meta).exec_()
         dlg = win.sweep_windows[-1]
@@ -284,7 +300,7 @@ class EndToEnd(unittest.TestCase):
         p = dlg.selected_point()
         dlg.open_selected()
         run = win.runs[-1]
-        self.assertIn(f"(sweep: {p.capacity_kwh:g} kWh)", run.name)
+        self.assertIn(f"(sweep: {p.capacity_kwh:g} kWh, {p.power_kw:g} kW)", run.name)
         self.assertAlmostEqual(run.financial["Annual benefit [€]"], p.annual_benefit, delta=0.01)
         self.assertAlmostEqual(run.financial["Total CAPEX [€]"], p.total_capex, delta=0.01)
         self.assertEqual(sel["Battery Inputs"]["capacity"], "15")                   # sweep inputs untouched

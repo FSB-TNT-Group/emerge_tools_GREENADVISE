@@ -1,7 +1,9 @@
-"""Battery size sweep: the deterministic run repeated for a range of battery capacities (no Qt, model unchanged).
+"""Battery size sweep: the deterministic run repeated over a grid of battery capacities and powers (no Qt).
 
-Each size is solved with the existing LP; the reported numbers come from kpi.financials (never from the objective),
-so a row of the sweep matches the Financial panel of the same size opened as a run.
+The LP is unchanged. It is built once with a battery and only its capacity and power (mutable parameters,
+model_builder.set_battery) change between the points; the point without a battery (0 kWh) is its own run. The
+reported numbers come from kpi.financials (never from the objective), so a row of the sweep matches the Financial
+panel of the same battery opened as a run.
 """
 import copy
 import math
@@ -10,8 +12,9 @@ from dataclasses import dataclass, field
 from greenadvise.core import kpi
 from greenadvise.core.numparse import parse_number
 
-MAX_POINTS = 50
+MAX_POINTS = 1000
 BATTERY = "Battery Inputs"
+SECONDS_PER_RUN = (3, 15)          # measured: 3.5 s (PV + battery) to 10 s (all technologies) per point
 
 
 @dataclass
@@ -20,7 +23,10 @@ class SweepSettings:
     e_max: int                      # kWh
     step: int = 1                   # kWh
     capex_per_kwh: float = 400.0
-    c_rate: float = 0.5             # rated power per kWh of capacity [kW/kWh]
+    p_min: float = 0.5              # kW
+    p_max: float = 20.0             # kW
+    p_step: float = 2.0             # kW
+    capex_per_kw: float = 0.0       # € per kW of power (inverter); 0: the largest power is never worse
 
 
 @dataclass
@@ -28,8 +34,8 @@ class SweepPoint:
     capacity_kwh: float
     power_kw: float
     annual_benefit: float = math.nan      # kpi _benefit, whole system
-    marginal_benefit: float = math.nan    # benefit(E) − benefit(0), filled in at the end
-    battery_capex: float = 0.0            # capex_per_kwh · E (one battery)
+    marginal_benefit: float = math.nan    # benefit(E, P) − benefit(0), filled in at the end
+    battery_capex: float = 0.0            # €/kWh · E + €/kW · P (one battery)
     total_capex: float = math.nan         # kpi _capex (all technologies, battery × BATTERY_REPLACEMENTS)
     net_20y: float = math.nan
     roi_pct: float | None = None
@@ -50,6 +56,25 @@ def sizes(settings):
     return list(range(int(settings.e_min), int(settings.e_max) + 1, int(settings.step)))
 
 
+def powers(settings):
+    """p_min, p_min + p_step, … and always p_max."""
+    out, p = [], float(settings.p_min)
+    while p < settings.p_max - 1e-9:
+        out.append(round(p, 6))
+        p += settings.p_step
+    return out + [float(settings.p_max)]
+
+
+def grid(settings):
+    """(capacity, power) of every run: 0 kWh once (no battery), then every capacity × every power."""
+    return [(0, 0.0) if E == 0 else (E, P) for E in sizes(settings) for P in ([0.0] if E == 0 else powers(settings))]
+
+
+def minutes(n):
+    """(low, high) expected minutes for n runs."""
+    return max(1, round(n * SECONDS_PER_RUN[0] / 60)), max(1, round(n * SECONDS_PER_RUN[1] / 60))
+
+
 def entered_battery(selected_inputs):
     """(capacity kWh, rated power kW) of the entered battery; 0 when not entered (battery saved for a sweep only)."""
     b = selected_inputs.get(BATTERY) or {}
@@ -62,14 +87,14 @@ def sweep_only(battery_inputs):
 
 
 def default_settings(battery_inputs):
-    """Defaults of the sweep form: 0 to 2 × the entered size (20 kWh if none), C-rate of the entered battery."""
+    """Defaults of the sweep form: capacity 0 to 2 × the entered size (20 kWh if none), power 0.5 to 20 kW."""
     try:
-        cap, power = entered_battery({BATTERY: battery_inputs})
+        cap = entered_battery({BATTERY: battery_inputs})[0]
     except ValueError:
-        cap = power = 0.0
+        cap = 0.0
     if sweep_only(battery_inputs) or cap <= 0:
         return SweepSettings(0, 20)
-    return SweepSettings(0, max(1, round(2 * cap)), c_rate=power / cap if power > 0 else 0.5)
+    return SweepSettings(0, max(1, round(2 * cap)))
 
 
 def validate(selected_inputs, settings):
@@ -77,16 +102,18 @@ def validate(selected_inputs, settings):
     if BATTERY not in selected_inputs:
         raise ValueError("Select a battery to run a size sweep.")
     errors = []
-    if settings.c_rate <= 0:
-        errors.append("C-rate must be above 0 kW/kWh.")
     if settings.step <= 0:
-        errors.append("Step must be above 0 kWh.")
+        errors.append("Capacity step must be above 0 kWh.")
     if not 0 <= settings.e_min < settings.e_max:
-        errors.append(f"'From' must be 0 or more and below 'To' (got {settings.e_min} to {settings.e_max} kWh).")
-    elif settings.step > 0 and len(sizes(settings)) > MAX_POINTS:
-        errors.append(f"At most {MAX_POINTS} sizes per sweep (got {len(sizes(settings))}).")
-    if settings.capex_per_kwh < 0:
-        errors.append("Battery CapEX must be 0 €/kWh or more.")
+        errors.append(f"Capacity 'From' must be 0 or more and below 'To' (got {settings.e_min} to {settings.e_max} kWh).")
+    if settings.p_step <= 0:
+        errors.append("Power step must be above 0 kW.")
+    if not 0 < settings.p_min <= settings.p_max:
+        errors.append(f"Power 'From' must be above 0 and at most 'To' (got {settings.p_min:g} to {settings.p_max:g} kW).")
+    if not errors and len(grid(settings)) > MAX_POINTS:
+        errors.append(f"At most {MAX_POINTS} runs per sweep (got {len(grid(settings))}): use larger steps.")
+    if settings.capex_per_kwh < 0 or settings.capex_per_kw < 0:
+        errors.append("Battery CapEX must be 0 or more.")
     if errors:
         raise ValueError("Please check the sweep settings:\n• " + "\n• ".join(errors))
 
@@ -95,8 +122,12 @@ def _num(x):
     return f"{x:.10g}"
 
 
-def make_inputs(selected_inputs, metadata, E, settings):
-    """Deep copies for size E: capacity E, power E · c_rate, CapEX capex_per_kwh · E.
+def battery_capex(E, P, settings):
+    return settings.capex_per_kwh * E + settings.capex_per_kw * P if E else 0.0
+
+
+def make_inputs(selected_inputs, metadata, E, P, settings):
+    """Deep copies for capacity E and power P with CapEX €/kWh · E + €/kW · P.
     E == 0 removes the battery from both (else kpi would still count its CapEX)."""
     sel, meta = copy.deepcopy(selected_inputs), copy.deepcopy(metadata)
     if E == 0:
@@ -105,8 +136,8 @@ def make_inputs(selected_inputs, metadata, E, settings):
         return sel, meta
     for d in (sel, meta):
         if BATTERY in d:
-            d[BATTERY] = dict(d[BATTERY], capacity=_num(E), rated_power=_num(E * settings.c_rate),
-                              capex=_num(settings.capex_per_kwh * E))
+            d[BATTERY] = dict(d[BATTERY], capacity=_num(E), rated_power=_num(P),
+                              capex=_num(battery_capex(E, P, settings)))
             d[BATTERY].pop("sweep", None)                         # a fixed size now: an ordinary battery
     return sel, meta
 
@@ -115,20 +146,28 @@ def _number_or_none(v):
     return float(v) if isinstance(v, (int, float)) else None
 
 
-def run_point(selected_inputs, metadata, E, settings, should_stop=lambda: False):
-    """make_inputs → OptimizationInputPreparator → solve → kpi.financials → SweepPoint (hourly series not kept).
+def run_point(selected_inputs, metadata, E, P, settings, should_stop=lambda: False, cache=None):
+    """make_inputs → solve → kpi.financials → SweepPoint (hourly series not kept).
+    With a `cache` dict, the model with a battery is built once and only its capacity and power change afterwards.
     A failed solve is written into the point's warnings; Cancelled is raised."""
     from greenadvise.optimization import deterministic as det     # Qt module: imported only when solving
-    sel, meta = make_inputs(selected_inputs, metadata, E, settings)
-    point = SweepPoint(capacity_kwh=float(E), power_kw=E * settings.c_rate,
-                       battery_capex=settings.capex_per_kwh * E)
+    from greenadvise.core import model_builder
+    sel, meta = make_inputs(selected_inputs, metadata, E, P, settings)
+    point = SweepPoint(capacity_kwh=float(E), power_kw=float(P), battery_capex=battery_capex(E, P, settings))
     try:
-        prep = det.OptimizationInputPreparator(sel)
-        results = det.solve(prep, should_stop)
+        if E and cache is not None and "model" in cache:
+            prep, model = cache["prep"], cache["model"]
+            model_builder.set_battery(model, prep, float(E), float(P))
+        else:
+            prep = det.OptimizationInputPreparator(sel)
+            model = det.build(prep)
+            if E and cache is not None:
+                cache.update(prep=prep, model=model)
+        results = det.solve(prep, should_stop, model=model)
     except det.Cancelled:
         raise
     except Exception as e:
-        point.warnings.append(f"{E} kWh: {e}")
+        point.warnings.append(f"{E} kWh / {P:g} kW: {e}")
         return point
     fin = kpi.financials(results, meta, sel)
     discharge = float(kpi.series(results, "Battery discharge").sum())
@@ -148,21 +187,21 @@ def run_point(selected_inputs, metadata, E, settings, should_stop=lambda: False)
 
 
 def run_sweep(selected_inputs, metadata, settings, on_progress=None, should_stop=lambda: False):
-    """Solves every size in order; on_progress(k, n, point) after each. Stops after the current size when
+    """Solves every (capacity, power) in order; on_progress(k, n, point) after each. Stops after the current run when
     should_stop() is True and returns the points so far. Fills marginal_benefit at the end."""
     validate(selected_inputs, settings)
     from greenadvise.optimization.deterministic import Cancelled
-    todo, points, base = sizes(settings), [], None
+    todo, points, base, cache = grid(settings), [], None, {}
     try:
-        for k, E in enumerate(todo, 1):
+        for k, (E, P) in enumerate(todo, 1):
             if should_stop():
                 break
-            points.append(run_point(selected_inputs, metadata, E, settings, should_stop))
+            points.append(run_point(selected_inputs, metadata, E, P, settings, should_stop, cache))
             if on_progress:
                 on_progress(k, len(todo), points[-1])
         base = next((p for p in points if p.capacity_kwh == 0), None)
         if base is None and points and not should_stop():
-            base = run_point(selected_inputs, metadata, 0, settings, should_stop)   # 'From' > 0: one extra run
+            base = run_point(selected_inputs, metadata, 0, 0.0, settings, should_stop)   # 'From' > 0: one extra run
     except Cancelled:
         base = base or next((p for p in points if p.capacity_kwh == 0), None)
     if base is not None and base.ok:
@@ -179,19 +218,14 @@ COLUMNS = (("Capacity [kWh]", "capacity_kwh"), ("Power [kW]", "power_kw"),
            ("Self-sufficiency [%]", "self_sufficiency_pct"), ("Cycles/year", "cycles_per_year"))
 
 
-def battery_cost_per_year(point):
-    """Yearly cost of the battery as kpi counts it: CapEX × replacements spread over YEARS."""
-    return point.battery_capex * kpi.BATTERY_REPLACEMENTS / kpi.YEARS
-
-
 def best(points):
-    """The size with the largest net value over YEARS (None if no size solved)."""
+    """The battery with the largest net value over YEARS (None if nothing solved)."""
     good = [p for p in points if p.ok]
     return max(good, key=lambda p: p.net_20y) if good else None
 
 
 def flat_range(points, tol=0.05):
-    """(smallest, largest) size whose net_20y is within tol · |best| of the best."""
+    """(smallest, largest) capacity whose net_20y (at any power) is within tol · |best| of the best."""
     b = best(points)
     if b is None:
         return None

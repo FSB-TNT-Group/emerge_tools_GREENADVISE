@@ -102,7 +102,10 @@ def build_variables(prep, n_scenarios):
         model.batt_to_grid = pye.Var(T, S, domain=NN)
         model.charge = pye.Var(T, S, domain=NN)
         model.discharge = pye.Var(T, S, domain=NN)
-        model.batt_soe = pye.Var(range(0, HOURS + 1), S, domain=NN, bounds=(0, prep.battery_capacity))
+        # capacity and power are mutable: the battery size sweep changes them and solves again (set_battery)
+        model.batt_capacity = pye.Param(mutable=True, initialize=prep.battery_capacity)
+        model.batt_power = pye.Param(mutable=True, initialize=prep.battery_rated_power)
+        model.batt_soe = pye.Var(range(0, HOURS + 1), S, domain=NN, bounds=(0, model.batt_capacity))
         model.x = pye.Var(T, S, bounds=(0, 1))          # LP (D3): charge/discharge share of the hour
         for s in S:
             model.batt_soe[0, s].fix(prep.soe_start * prep.battery_capacity)       # D6
@@ -143,6 +146,15 @@ def build_variables(prep, n_scenarios):
     return model
 
 
+def set_battery(model, prep, capacity, power):
+    """New battery capacity (kWh) and power (kW) in a built model (capacity > 0; the start state follows, D6)."""
+    model.batt_capacity = capacity
+    model.batt_power = power
+    for s in model.S:
+        model.batt_soe[0, s].fix(prep.soe_start * capacity)
+    prep.battery_capacity, prep.battery_rated_power = capacity, power
+
+
 def add_constraints(model, prep, data):
     """Physical constraints of every scenario; `data` = list of ScenarioData, one per element of model.S."""
     T, S = model.T, model.S
@@ -169,7 +181,7 @@ def add_constraints(model, prep, data):
 
     # Battery: efficiency per direction (D2: 90 % → 81 % round trip); charge and discharge share the hour (D3)
     if hasattr(model, "charge"):
-        eff, power = prep.battery_efficiency, prep.battery_rated_power
+        eff, power = prep.battery_efficiency, model.batt_power
         model.charge_link = pye.Constraint(T, S, rule=lambda m, t, s: m.charge[t, s] == _sum(
             m, t, s, ("pv_to_batt", "wind_to_batt", "grid_to_batt")))
         model.discharge_link = pye.Constraint(T, S, rule=lambda m, t, s: m.discharge[t, s] == _sum(

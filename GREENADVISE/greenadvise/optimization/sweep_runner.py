@@ -45,7 +45,7 @@ class SweepPopup(QDialog):
         super().__init__(parent)
         self.selected_inputs, self.metadata = selected_inputs, metadata
         self.settings = settings_from(metadata)
-        self.sizes = sweep.sizes(self.settings)
+        self.runs = sweep.grid(self.settings)
         self.setWindowTitle("Battery size sweep")
         self.setModal(True)
         self.setFixedSize(380, 150)
@@ -53,11 +53,11 @@ class SweepPopup(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(8)
-        self.status_label = QLabel(f"Run 1 of {len(self.sizes)} · {self.sizes[0]} kWh")
+        self.status_label = QLabel(self._run_text(0))
         self.status_label.setStyleSheet("font-weight: 600;")
         layout.addWidget(self.status_label)
         self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, len(self.sizes))
+        self.progress_bar.setRange(0, len(self.runs))
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setFixedHeight(10)
         layout.addWidget(self.progress_bar)
@@ -88,7 +88,7 @@ class SweepPopup(QDialog):
         elapsed = time.monotonic() - self._start
         text = f"Elapsed {_mmss(elapsed)}"
         if self._done:
-            left = elapsed / self._done * (len(self.sizes) - self._done)
+            left = elapsed / self._done * (len(self.runs) - self._done)
             text += f" · about {max(1, round(left / 60))} min left"
         self.time_label.setText(text)
 
@@ -96,18 +96,23 @@ class SweepPopup(QDialog):
         self._done = k
         self.progress_bar.setValue(k)
         if k < n:
-            self.status_label.setText(f"Run {k + 1} of {n} · {self.sizes[k]} kWh")
+            self.status_label.setText(self._run_text(k))
+
+    def _run_text(self, k):
+        E, P = self.runs[k]
+        what = f"{E} kWh · {P:g} kW" if E else "no battery"
+        return f"Run {k + 1} of {len(self.runs)} · {what}"
 
     def stop(self):
         self.runner.request_stop()
-        self.status_label.setText("Stopping after the current size…")
+        self.status_label.setText("Stopping after the current run…")
         self.stop_button.setDisabled(True)
 
     def on_finished(self, points):
         self._timer.stop()
         self.accept()
         if not points:
-            QMessageBox.information(self.parent(), "Battery size sweep", "The sweep was stopped before any size was solved.")
+            QMessageBox.information(self.parent(), "Battery size sweep", "The sweep was stopped before any run was solved.")
             return
         from greenadvise.ui.sweep_results import SweepResultsDialog
         dlg = SweepResultsDialog(self.parent(), points, self.selected_inputs, self.metadata)

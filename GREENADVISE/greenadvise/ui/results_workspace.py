@@ -802,7 +802,7 @@ def add_run(main_window, results_dict, metadata, selected_inputs):
     """Compute the run's reported numbers once and show it in all four panels; on any failure nothing is added."""
     name = next_run_name(main_window)
     if metadata.get("sweep_size_kwh") is not None:                  # opened from the battery size sweep
-        name += f" (sweep: {metadata['sweep_size_kwh']:g} kWh)"
+        name += f" (sweep: {metadata['sweep_size_kwh']:g} kWh, {metadata.get('sweep_power_kw', 0):g} kW)"
     run = RunResult.compute(name, results_dict, metadata, selected_inputs)       # raises before anything is shown
     if not hasattr(main_window, "runs"):
         main_window.runs = []

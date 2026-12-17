@@ -782,46 +782,58 @@ After a run, GREENADVISE shows a message, and the report adds a diagnostic line,
 
 ### 6.10 Battery size sweep
 
-The model type **Battery size sweep (deterministic)** repeats the deterministic run (section 4) for a range of
-battery capacities $E$ (default step 1 kWh, at most 50 sizes; default 0 to twice the entered capacity, or 0 to
-20 kWh). **The model is not changed**: each size is an ordinary run with other battery inputs. A battery saved with
-**Sweep optimization** in *Storage → Battery* needs only its efficiency; it can be used by a sweep only. For each $E$:
+The model type **Battery size sweep (deterministic)** repeats the deterministic run (section 4) over a grid of
+battery capacities $E$ and powers $P$: capacity from *From* to *To* in steps (default 0 to twice the entered
+capacity, or 0 to 20 kWh, step 1 kWh), power from 0.5 to 20 kW (default step 2 kW, the last value is always *To*).
+Every capacity above 0 is run with every power; $E = 0$ is run once, without a battery (no CAPEX, no battery
+variables). At most 1,000 runs. A battery saved with **Sweep optimization** in *Storage → Battery* needs only its
+efficiency; it can be used by a sweep only.
 
-- capacity $E$; rated power $P(E) = C \cdot E$ with the sweep's **C-rate** $C$ (kW per kWh; default
-  $P_{in}/E_{in}$ of the entered battery, else 0.5);
-- battery CAPEX $= c_E \cdot E$ with $c_E$ the sweep's **Battery CapEX (€/kWh)** (default 400 €/kWh, no fixed cost);
-  it replaces the CapEX of the battery dialog;
-- $E = 0$ removes the battery from the run (no CAPEX, no battery variables).
+**The LP is not changed.** The battery capacity and power are mutable parameters of the model: the model with a
+battery is built once, and between the points only these two values (and the start state $0.5\,E$, section 4.2)
+change before CBC solves again. Each point gives exactly the result of an ordinary run of that battery (tested).
+Building takes about 0.8 s of the 4–5 s per point of a PV + battery system, so this saves about 16 %; the LP file
+written for CBC at every solve takes most of the rest.
+
+For each point the battery CAPEX is
+
+$$
+CAPEX_{battery}(E,P) = c_E\,E + c_P\,P
+$$
+
+with the sweep's **CapEX** per kWh $c_E$ (default 400 €/kWh) and per kW $c_P$ (default 0 €/kW); it replaces the CapEX
+of the battery dialog. With $c_P = 0$ more power is never worse, so the best power is the largest one tried; enter
+a cost per kW (inverter) to find the best power.
 
 From each run the reported numbers of section 6 are taken as they are (never the objective value, section 4.3):
 
 $$
-NET_{20}(E) = 20\,\big(B(E)-OPEX\big) - CAPEX(E),
+NET_{20}(E,P) = 20\,\big(B(E,P)-OPEX\big) - CAPEX(E,P),
 \qquad
-\Delta B(E) = B(E) - B(0)
+\Delta B(E,P) = B(E,P) - B(0)
 $$
 
-with $CAPEX(E)$ as in 6.4 (battery counted twice, other technologies included). $NET_{20}$ is the numerator of
-$ROI_{20}$, so ROI and payback of a size are those of section 6.4. The **most profitable size** is the one with the
-largest $NET_{20}$; sizes within 5 % of it (relative to its absolute value) are reported as the flat range. The
-CAPEX of the other technologies is the same for every size: it moves $NET_{20}$ and ROI, not the position of the
-best size. $\Delta B$, the *battery benefit*, shows what the battery alone adds; the results window plots it against
-the battery cost per year, $2\,c_E E/20$.
+with $CAPEX(E,P)$ as in 6.4 (battery counted twice, other technologies included). $NET_{20}$ is the numerator of
+$ROI_{20}$, so ROI and payback of a point are those of section 6.4. The **most profitable battery** is the point with
+the largest $NET_{20}$; the capacities that reach within 5 % of it (relative to its absolute value) at some power are
+reported as the flat range. The CAPEX of the other technologies is the same for every point: it moves $NET_{20}$ and
+ROI, not the position of the best battery. $\Delta B$, the *battery benefit*, shows what the battery alone adds.
 
-The results window gives the best size, the net value over 20 years and the battery benefit per size, and a table
-(capacity, power, annual benefit, battery benefit, battery CapEX, net 20 y, ROI, payback, self-sufficiency,
-cycles/year = discharged energy / $E$). **Open selected size as run** solves that size as an ordinary run, whose
-Financial panel shows the same numbers. **Export to Excel** writes the sheets *Sweep settings* and *Sweep results*.
+The results window gives the best capacity and power, a chart of $NET_{20}$ per capacity (at its best power), a map
+of $NET_{20}$ over capacity × power, and a table (capacity, power, annual benefit, battery benefit, battery CapEX,
+net 20 y, ROI, payback, self-sufficiency, cycles/year = discharged energy / $E$). **Open selected battery as run**
+solves that point as an ordinary run, whose Financial panel shows the same numbers. **Export to Excel** writes the
+sheets *Sweep settings* and *Sweep results*.
 
 Limitations:
 
-- **Perfect foresight:** the dispatch of each size knows the whole year in advance (section 4), so the recommended
+- **Perfect foresight:** the dispatch of each point knows the whole year in advance (section 4), so the recommended
   size is an upper bound.
 - **No degradation and no discounting**; the cycles per year help judge whether the battery lasts the 20 years.
-- **Fixed C-rate:** power grows in proportion to capacity.
 - **Battery and heat pump:** the grid energy routed through the battery (section 4.6) can lower the reported benefit
-  of larger batteries. A size with a lower reported benefit than a smaller one is shown as computed.
-- **Duration:** one deterministic run per size, about 10–60 s each.
+  of larger batteries. A point with a lower reported benefit than a smaller one is shown as computed.
+- **Duration:** one solve per point, about 3–15 s each depending on the system; the setup dialog shows the number of
+  runs and the expected time.
 
 ## 7 Worked example
 

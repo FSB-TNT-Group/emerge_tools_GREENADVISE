@@ -1,6 +1,6 @@
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QWidget, QCheckBox, QGroupBox, QMessageBox, QLineEdit, QApplication, QFormLayout
+    QWidget, QCheckBox, QGroupBox, QMessageBox, QLineEdit, QApplication, QGridLayout
 )
 from PyQt5.QtCore import QThread, pyqtSignal, Qt
 from dataclasses import asdict
@@ -123,34 +123,44 @@ class PrepareData:
         defaults = sweep.default_settings(battery_ws)
         sweep_group = QGroupBox("Battery size sweep")
         sweep_group.setStyleSheet("QGroupBox { font-weight: bold; }")
-        sweep_form = QFormLayout(sweep_group)
-        sweep_from = QLineEdit(str(defaults.e_min))
-        sweep_to = QLineEdit(str(defaults.e_max))
-        sweep_step = QLineEdit(str(defaults.step))
-        sweep_capex = QLineEdit(f"{defaults.capex_per_kwh:g}")
-        sweep_crate = QLineEdit(f"{defaults.c_rate:.4g}")
-        sweep_crate.setToolTip("Rated power per kWh of capacity: power = C-rate × capacity "
-                               "(default: the entered battery, else 0.5)")
+        sweep_grid = QGridLayout(sweep_group)
+        sweep_fields = {}                    # SweepSettings field -> QLineEdit (objectName "sweep_<field>")
+        for col, head in enumerate(("", "From", "To", "Step", "CapEX"), 0):
+            sweep_grid.addWidget(QLabel(head), 0, col)
+        for row, (label, unit, keys) in enumerate((
+                ("Capacity", "kWh", ("e_min", "e_max", "step", "capex_per_kwh")),
+                ("Power", "kW", ("p_min", "p_max", "p_step", "capex_per_kw"))), 1):
+            sweep_grid.addWidget(QLabel(f"{label} ({unit})"), row, 0)
+            for col, key in enumerate(keys, 1):
+                edit = QLineEdit(f"{getattr(defaults, key):g}")
+                edit.setObjectName(f"sweep_{key}")
+                edit.setToolTip(f"€ per {unit}" if key.startswith("capex") else unit)
+                sweep_grid.addWidget(edit, row, col)
+                sweep_fields[key] = edit
         sweep_info = QLabel()
-        sweep_form.addRow("From (kWh):", sweep_from)
-        sweep_form.addRow("To (kWh):", sweep_to)
-        sweep_form.addRow("Step (kWh):", sweep_step)
-        sweep_form.addRow("Battery CapEX (€/kWh):", sweep_capex)
-        sweep_form.addRow("C-rate (kW per kWh):", sweep_crate)
-        sweep_form.addRow(sweep_info)
+        sweep_grid.addWidget(sweep_info, 3, 0, 1, 5)
         sweep_group.setVisible(False)
         layout.addWidget(sweep_group)
 
+        def read_sweep_settings():
+            """SweepSettings from the form; ValueError when a field is not a number."""
+            v = {k: parse_number(e.text()) for k, e in sweep_fields.items()}
+            for k in ("e_min", "e_max", "step"):
+                v[k] = int(v[k])
+            return sweep.SweepSettings(**v)
+
         def update_sweep_info():
             try:
-                n = len(sweep.sizes(sweep.SweepSettings(int(parse_number(sweep_from.text())),
-                                                        int(parse_number(sweep_to.text())),
-                                                        int(parse_number(sweep_step.text())))))
-                sweep_info.setText(f"{n} runs, about {max(1, n * 10 // 60)}–{n} min")
+                st = read_sweep_settings()
+                sweep.validate({"Battery Inputs": {}}, st)
+                n = len(sweep.grid(st))
+                lo, hi = sweep.minutes(n)
+                sweep_info.setText(f"{len(sweep.sizes(st))} capacities × {len(sweep.powers(st))} powers: "
+                                   f"{n} runs, about {lo}–{hi} min")
             except ValueError:
                 sweep_info.setText("")
 
-        for w in (sweep_from, sweep_to, sweep_step):
+        for w in sweep_fields.values():
             w.textChanged.connect(update_sweep_info)
         update_sweep_info()
 
@@ -454,14 +464,10 @@ class PrepareData:
 
             if sweep_cb.isChecked():
                 try:
-                    settings = sweep.SweepSettings(int(parse_number(sweep_from.text())),
-                                                   int(parse_number(sweep_to.text())),
-                                                   int(parse_number(sweep_step.text())),
-                                                   capex_per_kwh=parse_number(sweep_capex.text()),
-                                                   c_rate=parse_number(sweep_crate.text()))
+                    settings = read_sweep_settings()
                 except ValueError:
                     QMessageBox.warning(self.dialog, "Battery size sweep",
-                                        "From, To, Step, Battery CapEX and C-rate must be numbers.")
+                                        "Every field of the battery size sweep must be a number.")
                     return
                 try:
                     sweep.validate(selected, settings)

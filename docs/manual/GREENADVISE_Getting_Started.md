@@ -1,4 +1,4 @@
-# GREENADVISE Getting Started
+﻿# GREENADVISE Getting Started
 
 **First steps and guided tasks** · software version V1.2.4
 
@@ -451,27 +451,31 @@ a heat pump that uses the PV energy.
 
 ### 8.5 Task 6 – Find the best battery size
 
-**Goal:** let GREENADVISE try every battery size from 0 to 12 kWh and show which one pays off best.
+**Goal:** let GREENADVISE try battery capacities from 0 to 12 kWh and powers from 0.5 to 20 kW and show which
+battery pays off best.
 
 1. Keep the inputs of Task 5 with the battery of Task 2 (6 kWh, 3 kW). (Without a battery yet: in **Storage →
    Battery** tick **Sweep optimization** and enter only the efficiency; the size is then found by the sweep.)
 2. Click **Start optimization** and tick **Battery size sweep (deterministic)** in *Optimization Model Type*. Make
    sure **Input: Battery Inputs** is ticked.
-3. The sweep settings appear: **From** `0`, **To** `12` (twice the entered size), **Step** `1`, **Battery CapEX
-   (€/kWh)** `400`, **C-rate (kW per kWh)** `0.5` (3 kW / 6 kWh). All can be changed. The line below gives the number of runs and the expected time (13 runs, a few minutes). Click
-   **Continue**.
-4. The progress window shows *Run k of 13* and the time left. **Stop** ends the sweep after the current size and
-   shows the sizes solved so far.
-5. The results window opens: a summary line with the most profitable size, the net value over 20 years per size,
-   the battery benefit against its cost per year, and a table of all sizes (the best one highlighted).
-6. Select a row and click **Open selected size as run**. The run appears as *Optimization n (sweep: x kWh)*; its
-   Financial panel shows the same numbers as the table row.
+3. The sweep settings appear, one row for the capacity and one for the power, each with **From**, **To**, **Step**
+   and **CapEX**: capacity `0` to `12` kWh (twice the entered size), step `1`, `400` €/kWh; power `0.5` to `20` kW,
+   step `2`, `0` €/kW. Set the capacity step to `2` and the power CapEX to `100` €/kW (inverter cost; with 0 €/kW
+   the largest power always wins). The line below gives the number of runs and the expected time (67 runs, about
+   3–17 minutes). Click **Continue**.
+4. The progress window shows *Run k of 67 · capacity · power* and the time left. **Stop** ends the sweep after the
+   current run and shows the runs solved so far.
+5. The results window opens: a summary with the most profitable capacity and power, the net value over 20 years per
+   capacity (at its best power), a map of the net value over capacity × power, and a table of all runs (the best one
+   highlighted).
+6. Select a row and click **Open selected battery as run**. The run appears as *Optimization n (sweep: x kWh, y kW)*;
+   its Financial panel shows the same numbers as the table row.
 
 **What to notice**
 
-- The sweep uses a cost per kWh (400 €/kWh) instead of the CapEX of the battery dialog, so every size is priced the
+- The sweep uses costs per kWh and per kW instead of the CapEX of the battery dialog, so every battery is priced the
   same way. The battery is still counted twice (one replacement).
-- When the best size is 0, a battery does not pay off at that price; try a lower **Battery CapEX**.
+- When the best capacity is 0, a battery does not pay off at that price; try a lower **CapEX**.
 - The recommended size is an upper bound: the model knows the whole year in advance (Technical Manual, section 6.10).
 
 ## 9 Working with results
