@@ -3,6 +3,14 @@
 Changes since V1.1. The methods behind every item are described in the
 [Technical Manual](docs/manual/GREENADVISE_Technical_Manual.md).
 
+## Unreleased
+
+New model type; results of ordinary runs unchanged.
+
+- **Battery size sweep (deterministic)**: runs the deterministic model for every battery size in a range (1 kWh step,
+  C-rate kept, CapEX per kWh) and shows the most profitable size, net value over 20 years, battery benefit against
+  its cost, a table, *Open selected size as run* and Excel export (Technical Manual 6.10, Getting Started Task 6).
+
 ## V1.2.4 – 2026-12-07
 
 Fixes; results unchanged.

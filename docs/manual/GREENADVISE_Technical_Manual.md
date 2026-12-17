@@ -780,6 +780,47 @@ After a run, GREENADVISE shows a message, and the report adds a diagnostic line,
 | **Optimization results** | Every hourly series of the run (flows, storage states, demands, prices), grouped; plots with week, month or year views. |
 | **Export to Excel** | *Optimization* (hourly series), *Financial Summary* (with energy per term), *Emissions Summary*, *CO₂ Emissions*, *External Cost*, the input series, *INPUT* (all inputs), *Information* (units and descriptions). |
 
+### 6.10 Battery size sweep
+
+The model type **Battery size sweep (deterministic)** repeats the deterministic run (section 4) for a range of
+battery capacities $E$ (step 1 kWh, at most 50 sizes; default 0 to twice the entered capacity). **The model is not
+changed**: each size is an ordinary run with other battery inputs. For each $E$:
+
+- capacity $E$; rated power $P(E) = E \cdot P_{in}/E_{in}$ (the C-rate of the entered battery is kept);
+- battery CAPEX $= c_E \cdot E$ with $c_E$ the sweep's **Battery CapEX (€/kWh)** (default 400 €/kWh, no fixed cost);
+  it replaces the CapEX of the battery dialog;
+- $E = 0$ removes the battery from the run (no CAPEX, no battery variables).
+
+From each run the reported numbers of section 6 are taken as they are (never the objective value, section 4.3):
+
+$$
+NET_{20}(E) = 20\,\big(B(E)-OPEX\big) - CAPEX(E),
+\qquad
+\Delta B(E) = B(E) - B(0)
+$$
+
+with $CAPEX(E)$ as in 6.4 (battery counted twice, other technologies included). $NET_{20}$ is the numerator of
+$ROI_{20}$, so ROI and payback of a size are those of section 6.4. The **most profitable size** is the one with the
+largest $NET_{20}$; sizes within 5 % of it (relative to its absolute value) are reported as the flat range. The
+CAPEX of the other technologies is the same for every size: it moves $NET_{20}$ and ROI, not the position of the
+best size. $\Delta B$, the *battery benefit*, shows what the battery alone adds; the results window plots it against
+the battery cost per year, $2\,c_E E/20$.
+
+The results window gives the best size, the net value over 20 years and the battery benefit per size, and a table
+(capacity, power, annual benefit, battery benefit, battery CapEX, net 20 y, ROI, payback, self-sufficiency,
+cycles/year = discharged energy / $E$). **Open selected size as run** solves that size as an ordinary run, whose
+Financial panel shows the same numbers. **Export to Excel** writes the sheets *Sweep settings* and *Sweep results*.
+
+Limitations:
+
+- **Perfect foresight:** the dispatch of each size knows the whole year in advance (section 4), so the recommended
+  size is an upper bound.
+- **No degradation and no discounting**; the cycles per year help judge whether the battery lasts the 20 years.
+- **Fixed C-rate:** power grows with capacity.
+- **Battery and heat pump:** the grid energy routed through the battery (section 4.6) can lower the reported benefit
+  of larger batteries. A size with a lower reported benefit than a smaller one is shown as computed.
+- **Duration:** one deterministic run per size, about 10–60 s each.
+
 ## 7 Worked example
 
 This chapter follows one run from the optimal flows to every reported number. It is Task 5 of the *Getting Started*

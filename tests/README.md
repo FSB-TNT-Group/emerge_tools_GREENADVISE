@@ -26,6 +26,7 @@ The tests find the application in `GREENADVISE/`; set the environment variable `
 | `test_ui4_start.py` | Bundled Leaflet 1.9.4 (hashes checked, no web links), start screen (button, key state, version, steps), progress window. |
 | `test_ui5_report.py` | Analysis Report: summary = annual benefit, external costs saved = CO₂ value + health, pie charts, heating cost, highlight colours, section numbers. |
 | `test_r0_safety.py` | Robustness: decimal comma, buy-back 0, no API key, error shown once, "too many requests" message, the application survives an error in a button handler, result panels stay in step. |
+| `test_sweep.py` | Battery size sweep: a sweep size equals the ordinary run of that size (benefit, CAPEX, ROI, payback), 0 kWh = run without battery, C-rate kept, objective does not fall with size, Stop, settings checks, results window, Excel sheets, select-inputs sweep mode, sweep → open as run. |
 | `make_reference.py` | Writes `reference/<current>/results/*.json` from the current code. Run it only after every difference to the previous reference is explained. |
 | `reference/v1.1/` | Frozen V1.1 results (76 runs), their inputs and the original runner. Do not edit. |
 | `reference/v1.7.1/` | Reference results of the current model (`harness.CURRENT`). |

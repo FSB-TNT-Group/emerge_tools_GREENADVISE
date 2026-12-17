@@ -464,3 +464,47 @@ def export_to_excel(parent, optimization_data, financial_data, emissions_data=No
 
     except Exception as e:
         QMessageBox.critical(parent, "Export Failed", f"Error:\n{str(e)}")
+
+
+def write_sweep(path, points, settings):
+    """Battery size sweep workbook: 'Sweep settings' and 'Sweep results' (best size highlighted)."""
+    import datetime
+    import math
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+    from greenadvise.core import kpi, sweep
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Sweep settings"
+    for row in (("Setting", "Value"), ("From [kWh]", settings.e_min), ("To [kWh]", settings.e_max),
+                ("Step [kWh]", settings.step), ("Battery CapEX [€/kWh]", settings.capex_per_kwh),
+                ("C-rate", "kept from the entered battery" if settings.keep_c_rate else "free"),
+                ("Battery replacements (CapEX counted)", kpi.BATTERY_REPLACEMENTS), ("Years", kpi.YEARS),
+                ("Date", datetime.date.today().isoformat())):
+        ws.append(row)
+
+    ws = wb.create_sheet("Sweep results")
+    ws.append([c for c, _ in sweep.COLUMNS] + ["Warnings"])
+    best = sweep.best(points)
+    fill, bold = PatternFill("solid", fgColor="E3F4EA"), Font(bold=True)
+    for p in points:
+        vals = [getattr(p, a) for _, a in sweep.COLUMNS]
+        ws.append([None if isinstance(v, float) and math.isnan(v) else v for v in vals] + ["; ".join(p.warnings)])
+        if p is best:
+            for cell in ws[ws.max_row]:
+                cell.fill, cell.font = fill, bold
+    for sheet in wb.worksheets:
+        sheet.freeze_panes = "A2"
+        for col in sheet.columns:
+            sheet.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or "")) for c in col) + 2, 60)
+    wb.save(path)
+
+
+def export_sweep(parent, points, settings, tab_name="battery_sweep"):
+    from PyQt5.QtWidgets import QFileDialog, QMessageBox
+    path, _ = QFileDialog.getSaveFileName(parent, "Save Excel File", f"{tab_name}.xlsx", "Excel Files (*.xlsx)")
+    if not path:
+        return
+    write_sweep(path, points, settings)
+    QMessageBox.information(parent, "Export Complete", f"Results exported to:\n{path}")
