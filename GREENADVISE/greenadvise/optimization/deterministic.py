@@ -327,6 +327,39 @@ class OptimizationInputPreparator:
 
         return results
 
+class SolveError(Exception):
+    """The solver gave no optimal solution."""
+
+
+class Cancelled(Exception):
+    """The user stopped the run."""
+
+
+def _setup_solver():
+    solver = pye.SolverFactory('cbc', executable=get_cbc_executable_path())
+    solver.options.update({"seconds": 300, "ratio": 0.01})
+    return solver
+
+
+def solve(preparator, should_stop=lambda: False):
+    """Builds the model, runs CBC, checks the status and returns extract_results(model) (no Qt).
+    The objective value is left in preparator.objective. Raises Cancelled or SolveError."""
+    if should_stop():
+        raise Cancelled("Optimization cancelled by user.")
+    model = preparator.add_constraints_and_objective(preparator.create_model_variables(pye.ConcreteModel(), preparator))
+    result = _setup_solver().solve(model, tee=False)
+    if should_stop():
+        raise Cancelled("Optimization cancelled by user.")
+    if result.solver.status != pye.SolverStatus.ok:
+        raise SolveError("Optimization failed or was infeasible.")
+    # status 'ok' alone also passed solves that stopped early (MODEL_DET-16)
+    if result.solver.termination_condition != pye.TerminationCondition.optimal:
+        raise SolveError("The solver stopped without an optimal solution "
+                         f"(termination: {result.solver.termination_condition}).")
+    preparator.objective = pye.value(model.obj)
+    return preparator.extract_results(model)
+
+
 class OptimizationRunner(QThread):
     finished = pyqtSignal(dict, dict, dict)
     failed = pyqtSignal(str)
@@ -341,40 +374,10 @@ class OptimizationRunner(QThread):
     def request_stop(self):
         self._stop_requested = True
 
-    def _setup_solver(self):
-        cbc_path = get_cbc_executable_path()
-        solver = pye.SolverFactory('cbc', executable=cbc_path)
-        solver.options.update({"seconds": 300, "ratio": 0.01})
-        return solver
-
     def run(self):
         try:
-            if self._stop_requested:
-                self.failed.emit("Optimization cancelled by user.")
-                return
-
-            model = pye.ConcreteModel()
-            model = self.preparator.create_model_variables(model, self.preparator)
-            model = self.preparator.add_constraints_and_objective(model)
-
-            result = self._setup_solver().solve(model, tee=False)
-
-            if self._stop_requested:
-                self.failed.emit("Optimization cancelled by user.")
-                return
-
-            if result.solver.status != pye.SolverStatus.ok:
-                self.failed.emit("Optimization failed or was infeasible.")
-                return
-            # status 'ok' alone also passed solves that stopped early (MODEL_DET-16)
-            if result.solver.termination_condition != pye.TerminationCondition.optimal:
-                self.failed.emit("The solver stopped without an optimal solution "
-                                 f"(termination: {result.solver.termination_condition}).")
-                return
-
-            results = self.preparator.extract_results(model)
+            results = solve(self.preparator, lambda: self._stop_requested)
             self.finished.emit(results, self.input_metadata, self.selected_inputs)
-
         except Exception as e:
             self.failed.emit(str(e))
 
