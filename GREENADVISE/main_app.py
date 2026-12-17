@@ -13,7 +13,7 @@ import sys
 from PyQt5.QtGui import QPixmap, QFont, QIcon
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel,
-    QVBoxLayout, QHBoxLayout, QToolBar, QAction, QMessageBox, QPushButton,
+    QVBoxLayout, QHBoxLayout, QToolBar, QAction, QMessageBox, QPushButton, QFileDialog,
     QGridLayout, QSizePolicy, QSpacerItem, QWidgetAction, QSplitter,
     QDialog, QLineEdit, QDialogButtonBox, QFrame
 )
@@ -673,6 +673,14 @@ class MainWindow(QMainWindow):
         _inputs_vlay.setSpacing(0)
 
         _inputs_header, _inputs_hlay = _panel_header("Configured inputs", "list")
+        save_inputs_btn = _ghost_button("Save")
+        save_inputs_btn.setToolTip("Save every configured input and the map location to a file")
+        save_inputs_btn.clicked.connect(self._save_inputs)
+        _inputs_hlay.addWidget(save_inputs_btn)
+        open_inputs_btn = _ghost_button("Open")
+        open_inputs_btn.setToolTip("Open inputs saved with Save (replaces the configured inputs)")
+        open_inputs_btn.clicked.connect(self._open_inputs)
+        _inputs_hlay.addWidget(open_inputs_btn)
         self._inputs_toggle_btn = _ghost_button("Hide")
         self._inputs_toggle_btn.setToolTip("Hide this panel to give the map and results more room")
         self._inputs_toggle_btn.clicked.connect(self._toggle_inputs)
@@ -790,6 +798,39 @@ class MainWindow(QMainWindow):
 
         except Exception as e:
             QMessageBox.critical(self, "Export Error", f"Failed to export:\n{str(e)}")
+
+    INPUTS_FILTER = "GREENADVISE inputs (*.json)"
+
+    def _save_inputs(self):
+        if not self.workspace_manager.get_workspace_data():
+            QMessageBox.information(self, "Save inputs", "There are no configured inputs to save yet.")
+            return
+        lat, lon = self._get_coords()
+        path, _ = QFileDialog.getSaveFileName(self, "Save inputs", "greenadvise_inputs.json", self.INPUTS_FILTER)
+        if not path:
+            return
+        try:
+            self.workspace_manager.save_to_file(path, lat, lon)
+        except Exception as e:
+            errors.show_error(self, "Save inputs", e, "saving the inputs")
+            return
+        QMessageBox.information(self, "Save inputs", f"Inputs saved to:\n{path}")
+
+    def _open_inputs(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open inputs", "", self.INPUTS_FILTER)
+        if not path:
+            return
+        if self.workspace_manager.get_workspace_data() and QMessageBox.question(
+                self, "Open inputs", "Replace the current inputs with the inputs of this file?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        try:
+            lat, lon = self.workspace_manager.load_from_file(path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Open inputs", f"The inputs could not be opened:\n{e}")
+            return
+        self.map_widget.update_entries(lat, lon)
+        self.map_widget.update_map()                      # moves the map and checks the items' locations
 
     def _get_coords(self):
         return self.map_widget.get_coordinates() if hasattr(self, "map_widget") else (None, None)

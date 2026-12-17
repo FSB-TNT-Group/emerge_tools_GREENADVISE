@@ -13,6 +13,8 @@ New model type; results of ordinary runs unchanged.
   6.10, Getting Started Task 6). The model is built and its LP file written once; between the points only the
   battery capacity and power change (about 1.9 s per point instead of 4–5 s for a PV + battery system).
 - *Storage → Battery*: **Sweep optimization** saves a battery without a size, for a sweep.
+- **Save / Open inputs** (header of *Configured inputs*): every configured input and the map location are saved to a
+  `.json` file and opened again later (Getting Started 9.4).
 
 ## V1.2.4 – 2026-12-07
 

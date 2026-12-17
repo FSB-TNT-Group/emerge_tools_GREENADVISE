@@ -5,12 +5,75 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QEvent, QSize, QRect, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QPainter, QFontMetrics
+import json
 from collections import OrderedDict
 from greenadvise.core.numparse import normalize_numbers
 import numpy as np
 from greenadvise.ui.plots import PlottingHandler
 from greenadvise.ui import theme as theme
 from greenadvise.ui import icons as icons
+
+
+# ── Inputs file (Save / Open): the panel's items and the map location as JSON ──
+# JSON, not pickle: a file from someone else can be opened without running code from it.
+INPUTS_FORMAT = 1
+_WARN = "⚠️ "
+
+
+def _encode(v):
+    if isinstance(v, np.ndarray):
+        return {"__array__": v.astype(float).tolist()}
+    if isinstance(v, dict):
+        return {str(k): _encode(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_encode(x) for x in v]
+    if isinstance(v, (np.floating, np.integer, np.bool_)):
+        return v.item()
+    return v
+
+
+def _decode(v, where):
+    if isinstance(v, dict):
+        if set(v) == {"__array__"}:
+            try:
+                return np.asarray(v["__array__"], dtype=float)
+            except (TypeError, ValueError):
+                raise ValueError(f"'{where}' holds values that are not numbers.") from None
+        return {k: _decode(x, where) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_decode(x, where) for x in v]
+    return v
+
+
+def inputs_to_json(workspace_data, lat, lon):
+    """Text of an inputs file: every panel item (warning mark removed) and the map location."""
+    items = {key.replace(_WARN, "", 1).strip(): _encode(val) for key, val in workspace_data.items()}
+    return json.dumps({"app": "GREENADVISE", "format": INPUTS_FORMAT, "latitude": lat, "longitude": lon,
+                       "inputs": items}, ensure_ascii=False)
+
+
+def inputs_from_json(text):
+    """(items {"Input: …"/"Data: …": value}, lat, lon) of an inputs file; ValueError with a message if it is not one."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        raise ValueError("The file is not a GREENADVISE inputs file (not JSON).") from None
+    if not isinstance(doc, dict) or doc.get("app") != "GREENADVISE" or not isinstance(doc.get("inputs"), dict):
+        raise ValueError("The file is not a GREENADVISE inputs file.")
+    if doc.get("format") != INPUTS_FORMAT:
+        raise ValueError(f"Unknown inputs file format {doc.get('format')!r} (this version reads {INPUTS_FORMAT}).")
+    items = {}
+    for key, val in doc["inputs"].items():
+        if not key.startswith(("Input: ", "Data: ")):
+            raise ValueError(f"Unknown entry in the inputs file: '{key}'.")
+        items[key] = _decode(val, key)
+    try:
+        lat, lon = float(doc["latitude"]), float(doc["longitude"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("The inputs file has no valid map location.") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("The inputs file has no valid map location.")
+    return items, lat, lon
 
 
 # ── How configured items are grouped and named in the panel ───────────────────
@@ -429,6 +492,23 @@ class WorkspaceManager(QWidget):
                 val = dict(val)
             out[key] = val
         return out
+
+    def save_to_file(self, path, lat, lon):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(inputs_to_json(self.get_workspace_data(), lat, lon))
+
+    def load_from_file(self, path):
+        """Replaces the panel with the items of an inputs file; returns its (lat, lon). The file is read and checked
+        completely first: on an error (ValueError, OSError) the panel is not changed."""
+        with open(path, encoding="utf-8") as f:
+            items, lat, lon = inputs_from_json(f.read())
+        self._workspace_list.clear()
+        for key, value in items.items():
+            item = QListWidgetItem(key)
+            item.setData(Qt.UserRole, normalize_numbers(value))      # as update() stores it
+            self._workspace_list.addItem(item)
+        self._changed()
+        return lat, lon
 
     def eventFilter(self, obj, event):
         if obj == self._tree and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Delete:

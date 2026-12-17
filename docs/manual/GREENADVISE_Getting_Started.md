@@ -515,6 +515,15 @@ run.
 | INPUT | All dialog values of the run |
 | Information | Units and descriptions of the series |
 
+### 9.4 Save and open inputs
+
+**Save** in the header of *Configured inputs* writes every configured input (dialog values and the hourly data,
+also uploaded files and stochastic scenarios) and the map location to one `.json` file. **Open** reads such a file:
+it replaces the configured inputs and moves the map to the saved location, so a study can be run again without
+entering it anew. A file that is not a GREENADVISE inputs file is refused and the configured inputs stay as they
+were. The dialogs still open with their default values; the run uses the opened inputs. Results and sweep settings
+are not saved.
+
 ## 10 Troubleshooting
 
 | Problem | Cause and solution |
