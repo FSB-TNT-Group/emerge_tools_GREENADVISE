@@ -47,6 +47,25 @@ class Sweep(unittest.TestCase):
         self.assertAlmostEqual(fresh.objective, self.at[10, 5.0].objective, delta=1e-4)
         self.assertAlmostEqual(fresh.annual_benefit, self.at[10, 5.0].annual_benefit, delta=0.01)
 
+    def test_lp_written_once_equals_pyomo_on_the_largest_system(self):
+        """lp_reuse (LP text with other battery numbers) gives the Pyomo result; T8 has every technology."""
+        import tempfile
+        from greenadvise.optimization import deterministic as det
+        from greenadvise.optimization.lp_reuse import ReusedLP
+        sel, _ = harness.CASES["T8_pv11_w0.5_hp3_b11_buf5"]()
+        prep = det.OptimizationInputPreparator(sel)
+        model = det.build(prep)
+        with tempfile.TemporaryDirectory() as d:
+            fast = ReusedLP(model, prep, d).solve(6.0, 2.5)          # raises if the sentinels are not found
+            fast_obj = prep.objective
+        ref_sel = dict(sel, **{"Battery Inputs": dict(sel["Battery Inputs"], capacity="6", rated_power="2.5")})
+        ref_prep = det.OptimizationInputPreparator(ref_sel)
+        ref = det.solve(ref_prep)
+        self.assertAlmostEqual(fast_obj, ref_prep.objective, delta=1e-4)
+        for k, v in ref.items():
+            if hasattr(v, "sum"):
+                self.assertAlmostEqual(float(fast[k].sum()), float(v.sum()), delta=0.01, msg=k)
+
     def test_zero_equals_run_without_battery(self):
         sel, meta = harness.CASES["T5_B"]()
         harness.set_battery(sel, meta)

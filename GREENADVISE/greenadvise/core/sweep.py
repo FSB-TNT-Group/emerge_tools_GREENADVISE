@@ -1,12 +1,14 @@
 """Battery size sweep: the deterministic run repeated over a grid of battery capacities and powers (no Qt).
 
-The LP is unchanged. It is built once with a battery and only its capacity and power (mutable parameters,
-model_builder.set_battery) change between the points; the point without a battery (0 kWh) is its own run. The
+The LP is unchanged. It is built and written once with a battery; between the points only its capacity and power
+change (mutable parameters, model_builder.set_battery; numbers in the LP file, optimization/lp_reuse.py). The point
+without a battery (0 kWh) is its own run. The
 reported numbers come from kpi.financials (never from the objective), so a row of the sweep matches the Financial
 panel of the same battery opened as a run.
 """
 import copy
 import math
+import tempfile
 from dataclasses import dataclass, field
 
 from greenadvise.core import kpi
@@ -14,7 +16,7 @@ from greenadvise.core.numparse import parse_number
 
 MAX_POINTS = 1000
 BATTERY = "Battery Inputs"
-SECONDS_PER_RUN = (3, 15)          # measured: 3.5 s (PV + battery) to 10 s (all technologies) per point
+SECONDS_PER_RUN = (2, 8)           # measured with the LP written once: ~1.9 s (PV + battery) to ~6 s (all technologies)
 
 
 @dataclass
@@ -148,8 +150,9 @@ def _number_or_none(v):
 
 def run_point(selected_inputs, metadata, E, P, settings, should_stop=lambda: False, cache=None):
     """make_inputs → solve → kpi.financials → SweepPoint (hourly series not kept).
-    With a `cache` dict, the model with a battery is built once and only its capacity and power change afterwards.
-    A failed solve is written into the point's warnings; Cancelled is raised."""
+    With a `cache` dict (with "dir", a scratch folder), the model with a battery is built and its LP file written
+    once; afterwards only the battery capacity and power change (lp_reuse). A failed solve is written into the
+    point's warnings; Cancelled is raised."""
     from greenadvise.optimization import deterministic as det     # Qt module: imported only when solving
     from greenadvise.core import model_builder
     sel, meta = make_inputs(selected_inputs, metadata, E, P, settings)
@@ -157,13 +160,17 @@ def run_point(selected_inputs, metadata, E, P, settings, should_stop=lambda: Fal
     try:
         if E and cache is not None and "model" in cache:
             prep, model = cache["prep"], cache["model"]
-            model_builder.set_battery(model, prep, float(E), float(P))
+            if cache.get("lp"):
+                results = cache["lp"].solve(float(E), float(P), should_stop)
+            else:
+                model_builder.set_battery(model, prep, float(E), float(P))
+                results = det.solve(prep, should_stop, model=model)
         else:
             prep = det.OptimizationInputPreparator(sel)
             model = det.build(prep)
+            results = det.solve(prep, should_stop, model=model)
             if E and cache is not None:
-                cache.update(prep=prep, model=model)
-        results = det.solve(prep, should_stop, model=model)
+                cache.update(prep=prep, model=model, lp=_reused_lp(model, prep, cache.get("dir")))
     except det.Cancelled:
         raise
     except Exception as e:
@@ -186,12 +193,28 @@ def run_point(selected_inputs, metadata, E, P, settings, should_stop=lambda: Fal
     return point
 
 
+def _reused_lp(model, prep, workdir):
+    """The LP written once for the later points, or None (then each point is solved through Pyomo)."""
+    from greenadvise.optimization.lp_reuse import ReusedLP
+    if not workdir:
+        return None
+    try:
+        return ReusedLP(model, prep, workdir)
+    except Exception:                         # sentinels not found: slower, but the same results
+        return None
+
+
 def run_sweep(selected_inputs, metadata, settings, on_progress=None, should_stop=lambda: False):
     """Solves every (capacity, power) in order; on_progress(k, n, point) after each. Stops after the current run when
     should_stop() is True and returns the points so far. Fills marginal_benefit at the end."""
     validate(selected_inputs, settings)
+    with tempfile.TemporaryDirectory(prefix="greenadvise_sweep_") as workdir:
+        return _run(selected_inputs, metadata, settings, on_progress, should_stop, {"dir": workdir})
+
+
+def _run(selected_inputs, metadata, settings, on_progress, should_stop, cache):
     from greenadvise.optimization.deterministic import Cancelled
-    todo, points, base, cache = grid(settings), [], None, {}
+    todo, points, base = grid(settings), [], None
     try:
         for k, (E, P) in enumerate(todo, 1):
             if should_stop():

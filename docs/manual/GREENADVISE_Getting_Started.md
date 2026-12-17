@@ -1,4 +1,4 @@
-﻿# GREENADVISE Getting Started
+# GREENADVISE Getting Started
 
 **First steps and guided tasks** · software version V1.2.4
 
@@ -462,7 +462,7 @@ battery pays off best.
    and **CapEX**: capacity `0` to `12` kWh (twice the entered size), step `1`, `400` €/kWh; power `0.5` to `20` kW,
    step `2`, `0` €/kW. Set the capacity step to `2` and the power CapEX to `100` €/kW (inverter cost; with 0 €/kW
    the largest power always wins). The line below gives the number of runs and the expected time (67 runs, about
-   3–17 minutes). Click **Continue**.
+   2–9 minutes). Click **Continue**.
 4. The progress window shows *Run k of 67 · capacity · power* and the time left. **Stop** ends the sweep after the
    current run and shows the runs solved so far.
 5. The results window opens: a summary with the most profitable capacity and power, the net value over 20 years per

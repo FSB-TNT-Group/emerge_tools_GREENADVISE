@@ -789,11 +789,12 @@ Every capacity above 0 is run with every power; $E = 0$ is run once, without a b
 variables). At most 1,000 runs. A battery saved with **Sweep optimization** in *Storage → Battery* needs only its
 efficiency; it can be used by a sweep only.
 
-**The LP is not changed.** The battery capacity and power are mutable parameters of the model: the model with a
-battery is built once, and between the points only these two values (and the start state $0.5\,E$, section 4.2)
-change before CBC solves again. Each point gives exactly the result of an ordinary run of that battery (tested).
-Building takes about 0.8 s of the 4–5 s per point of a PV + battery system, so this saves about 16 %; the LP file
-written for CBC at every solve takes most of the rest.
+**The LP is not changed.** The battery capacity and power are mutable parameters of the model. The model with a
+battery is built, solved and written to an LP file once; for every further point only the numbers of the battery
+capacity (state bound, start state $0.5\,E$, section 4.2) and power (charge and discharge limits) are replaced in that
+file before CBC solves it with the same options as an ordinary run. Each point gives exactly the result of an ordinary
+run of that battery (tested, also for a system with every technology). Per point of a PV + battery system this takes
+about 1.9 s instead of 4–5 s: building the model (0.8 s) and writing the LP file (1.5 s) are no longer repeated.
 
 For each point the battery CAPEX is
 
@@ -832,7 +833,7 @@ Limitations:
 - **No degradation and no discounting**; the cycles per year help judge whether the battery lasts the 20 years.
 - **Battery and heat pump:** the grid energy routed through the battery (section 4.6) can lower the reported benefit
   of larger batteries. A point with a lower reported benefit than a smaller one is shown as computed.
-- **Duration:** one solve per point, about 3–15 s each depending on the system; the setup dialog shows the number of
+- **Duration:** one solve per point, about 2–8 s each depending on the system; the setup dialog shows the number of
   runs and the expected time.
 
 ## 7 Worked example

@@ -10,8 +10,8 @@ New model type; results of ordinary runs unchanged.
 - **Battery size sweep (deterministic)**: runs the deterministic model over a grid of battery capacities and powers
   (ranges, steps and CapEX per kWh and per kW can be set) and shows the most profitable capacity and power, net value
   over 20 years, a capacity × power map, a table, *Open selected battery as run* and Excel export (Technical Manual
-  6.10, Getting Started Task 6). The model is built once; between the points only the battery capacity and power
-  (mutable parameters) change.
+  6.10, Getting Started Task 6). The model is built and its LP file written once; between the points only the
+  battery capacity and power change (about 1.9 s per point instead of 4–5 s for a PV + battery system).
 - *Storage → Battery*: **Sweep optimization** saves a battery without a size, for a sweep.
 
 ## V1.2.4 – 2026-12-07
