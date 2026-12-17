@@ -755,6 +755,11 @@ class MainWindow(QMainWindow):
             return
 
         try:
+            if self.input_metadata.get("model_type") == "battery_sweep":
+                from greenadvise.optimization.sweep_runner import SweepPopup
+                self.sweep_popup = SweepPopup(self, self.selected_inputs, self.input_metadata)
+                self.sweep_popup.exec_()
+                return
 
             if "stochastic" in self.selected_inputs:
                 from greenadvise.optimization.stochastic import OptimizationInputPreparator, OptimizationPopup

@@ -1,8 +1,11 @@
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QWidget, QCheckBox, QGroupBox, QMessageBox, QLineEdit, QApplication
+    QWidget, QCheckBox, QGroupBox, QMessageBox, QLineEdit, QApplication, QFormLayout
 )
 from PyQt5.QtCore import QThread, pyqtSignal, Qt
+from dataclasses import asdict
+from greenadvise.core import sweep
+from greenadvise.core.numparse import parse_number
 from greenadvise.services.config import get_ninja_api_key, _config_path
 import numpy as np
 from greenadvise.services.ninja_scraper import NinjaScraper
@@ -108,12 +111,52 @@ class PrepareData:
 
         deterministic_cb = QCheckBox("Deterministic Model")
         two_stage_cb = QCheckBox("Two-Stage Stochastic Model  (LSTM-VAE)")
+        sweep_cb = QCheckBox("Battery size sweep (deterministic)")
 
         model_layout.addWidget(deterministic_cb)
         model_layout.addWidget(two_stage_cb)
+        model_layout.addWidget(sweep_cb)
         layout.addWidget(model_group)
 
-        model_checkboxes = [deterministic_cb, two_stage_cb]
+        # battery size sweep settings, shown only with the sweep
+        try:
+            entered_kwh = parse_number((self.workspace.get("Input: Battery Inputs") or {}).get("capacity", 0))
+        except ValueError:
+            entered_kwh = 0
+        sweep_group = QGroupBox("Battery size sweep")
+        sweep_group.setStyleSheet("QGroupBox { font-weight: bold; }")
+        sweep_form = QFormLayout(sweep_group)
+        sweep_from = QLineEdit("0")
+        sweep_to = QLineEdit(str(round(2 * entered_kwh)))
+        sweep_step = QLineEdit("1")
+        sweep_step.setReadOnly(True)
+        sweep_capex = QLineEdit("400")
+        sweep_crate = QCheckBox("Keep C-rate of the entered battery")
+        sweep_crate.setChecked(True)
+        sweep_crate.setEnabled(False)
+        sweep_info = QLabel()
+        sweep_form.addRow("From (kWh):", sweep_from)
+        sweep_form.addRow("To (kWh):", sweep_to)
+        sweep_form.addRow("Step (kWh):", sweep_step)
+        sweep_form.addRow("Battery CapEX (€/kWh):", sweep_capex)
+        sweep_form.addRow(sweep_crate)
+        sweep_form.addRow(sweep_info)
+        sweep_group.setVisible(False)
+        layout.addWidget(sweep_group)
+
+        def update_sweep_info():
+            try:
+                n = len(sweep.sizes(sweep.SweepSettings(int(parse_number(sweep_from.text())),
+                                                        int(parse_number(sweep_to.text())))))
+                sweep_info.setText(f"{n} runs, about {max(1, n * 10 // 60)}–{n} min")
+            except ValueError:
+                sweep_info.setText("")
+
+        for w in (sweep_from, sweep_to):
+            w.textChanged.connect(update_sweep_info)
+        update_sweep_info()
+
+        model_checkboxes = [deterministic_cb, two_stage_cb, sweep_cb]
         deterministic_cb.setChecked(True)
 
         def on_model_change(active_cb):
@@ -122,7 +165,8 @@ class PrepareData:
                 cb.setChecked(cb == active_cb)
                 cb.blockSignals(False)
 
-            self.model_type_flag["is_deterministic"] = deterministic_cb.isChecked()
+            self.model_type_flag["is_deterministic"] = not two_stage_cb.isChecked()
+            sweep_group.setVisible(sweep_cb.isChecked())
             refresh_input_checkboxes()
 
         for cb in model_checkboxes:
@@ -319,7 +363,7 @@ class PrepareData:
         def accept():
             selected = {}
             input_metadata = {}
-            is_deterministic = deterministic_cb.isChecked()
+            is_deterministic = not two_stage_cb.isChecked()
 
             try:
                 grid_limit_str = grid_input.text().strip().lower()
@@ -393,13 +437,30 @@ class PrepareData:
                 input_metadata["model_type"] = "deterministic"
             elif two_stage_cb.isChecked():
                 input_metadata["model_type"] = "two_stage_stochastic"
+            elif sweep_cb.isChecked():
+                input_metadata["model_type"] = "battery_sweep"
             else:
                 QMessageBox.warning(self.dialog, "Model Selection", "Please select a model type.")
                 return
-            
+
             if not PrepareData.validate_selected_inputs(self.dialog, selected):
                 return
-            
+
+            if sweep_cb.isChecked():
+                try:
+                    settings = sweep.SweepSettings(int(parse_number(sweep_from.text())),
+                                                   int(parse_number(sweep_to.text())),
+                                                   capex_per_kwh=parse_number(sweep_capex.text()))
+                except ValueError:
+                    QMessageBox.warning(self.dialog, "Battery size sweep", "From, To and Battery CapEX must be numbers.")
+                    return
+                try:
+                    sweep.validate(selected, settings)
+                except ValueError as e:
+                    QMessageBox.warning(self.dialog, "Battery size sweep", str(e))
+                    return
+                input_metadata["Battery Sweep"] = asdict(settings)
+
             if input_metadata.get("model_type") == "two_stage_stochastic":
                 # Configure scraper coordinates/inputs on the main thread before the worker starts
                 self.scraper.parent = None  # prevent unsafe QMessageBox calls from worker thread
