@@ -479,7 +479,7 @@ def write_sweep(path, points, settings):
     ws.title = "Sweep settings"
     for row in (("Setting", "Value"), ("From [kWh]", settings.e_min), ("To [kWh]", settings.e_max),
                 ("Step [kWh]", settings.step), ("Battery CapEX [€/kWh]", settings.capex_per_kwh),
-                ("C-rate", "kept from the entered battery" if settings.keep_c_rate else "free"),
+                ("C-rate [kW per kWh]", settings.c_rate),
                 ("Battery replacements (CapEX counted)", kpi.BATTERY_REPLACEMENTS), ("Years", kpi.YEARS),
                 ("Date", datetime.date.today().isoformat())):
         ws.append(row)

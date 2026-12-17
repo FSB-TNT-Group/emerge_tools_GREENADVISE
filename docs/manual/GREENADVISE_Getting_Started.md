@@ -453,11 +453,12 @@ a heat pump that uses the PV energy.
 
 **Goal:** let GREENADVISE try every battery size from 0 to 12 kWh and show which one pays off best.
 
-1. Keep the inputs of Task 5 with the battery of Task 2 (6 kWh, 3 kW).
+1. Keep the inputs of Task 5 with the battery of Task 2 (6 kWh, 3 kW). (Without a battery yet: in **Storage →
+   Battery** tick **Sweep optimization** and enter only the efficiency; the size is then found by the sweep.)
 2. Click **Start optimization** and tick **Battery size sweep (deterministic)** in *Optimization Model Type*. Make
    sure **Input: Battery Inputs** is ticked.
 3. The sweep settings appear: **From** `0`, **To** `12` (twice the entered size), **Step** `1`, **Battery CapEX
-   (€/kWh)** `400`. The line below gives the number of runs and the expected time (13 runs, a few minutes). Click
+   (€/kWh)** `400`, **C-rate (kW per kWh)** `0.5` (3 kW / 6 kWh). All can be changed. The line below gives the number of runs and the expected time (13 runs, a few minutes). Click
    **Continue**.
 4. The progress window shows *Run k of 13* and the time left. **Stop** ends the sweep after the current size and
    shows the sizes solved so far.

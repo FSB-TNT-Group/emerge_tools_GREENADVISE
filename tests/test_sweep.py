@@ -20,7 +20,7 @@ class Sweep(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sel, cls.meta = harness.CASES["T5_B"]()
-        cls.settings = sweep.SweepSettings(e_min=0, e_max=30, step=5, capex_per_kwh=1500 / 15)
+        cls.settings = sweep.SweepSettings(e_min=0, e_max=30, step=5, capex_per_kwh=1500 / 15, c_rate=7.5 / 15)
         cls.points = sweep.run_sweep(cls.sel, cls.meta, cls.settings)
         cls.at = {p.capacity_kwh: p for p in cls.points}
 
@@ -71,6 +71,14 @@ class Sweep(unittest.TestCase):
         self.assertLessEqual(lo, b.capacity_kwh)
         self.assertGreaterEqual(hi, b.capacity_kwh)
 
+    def test_sweep_only_battery_gives_the_same_point(self):
+        sel, meta = harness.CASES["T5_B"]()
+        for d in (sel, meta):
+            d["Battery Inputs"] = {"efficiency": "90", "sweep": True}        # saved with 'Sweep optimization'
+        p = sweep.run_point(sel, meta, 15, self.settings)
+        self.assertAlmostEqual(p.annual_benefit, self.at[15].annual_benefit, delta=0.01)
+        self.assertAlmostEqual(p.net_20y, self.at[15].net_20y, delta=0.01)
+
     def test_stop_after_three_points(self):
         done = []
         pts = sweep.run_sweep(self.sel, self.meta, sweep.SweepSettings(0, 10),
@@ -91,9 +99,44 @@ class Validation(unittest.TestCase):
         harness.set_battery(sel, meta)
         with self.assertRaisesRegex(ValueError, "Select a battery"):
             sweep.validate(sel, sweep.SweepSettings(0, 10))
-        sel["Battery Inputs"] = {"capacity": "0", "rated_power": "5"}
+        sel["Battery Inputs"] = {"efficiency": "90", "sweep": True}          # saved for a sweep: no size needed
+        sweep.validate(sel, sweep.SweepSettings(0, 10))
         with self.assertRaisesRegex(ValueError, "C-rate"):
-            sweep.validate(sel, sweep.SweepSettings(0, 10))
+            sweep.validate(sel, sweep.SweepSettings(0, 10, c_rate=0))
+
+    def test_defaults_and_sweep_only_battery(self):
+        d = sweep.default_settings({"capacity": "5", "rated_power": "2.5"})
+        self.assertEqual((d.e_min, d.e_max, d.step, d.c_rate), (0, 10, 1, 0.5))
+        d = sweep.default_settings({"efficiency": "90", "sweep": True})
+        self.assertEqual((d.e_max, d.c_rate), (20, 0.5))
+        sel = {"Battery Inputs": {"efficiency": "90", "sweep": True}}
+        out, _ = sweep.make_inputs(sel, {"Battery Inputs": dict(sel["Battery Inputs"])}, 4, sweep.SweepSettings(0, 8, c_rate=0.25))
+        self.assertEqual(out["Battery Inputs"], {"efficiency": "90", "capacity": "4", "rated_power": "1", "capex": "1600"})
+
+    def test_battery_dialog_sweep_checkbox(self):
+        from PyQt5.QtWidgets import QDialog, QLineEdit, QMainWindow
+        from greenadvise.ui import toolbar_buttons as tb
+        saved = {}
+
+        class Wm:
+            def update(self, kind, name, data, coordinates=False):
+                saved[name] = dict(data)
+
+            def show_success(self, msg):
+                pass
+
+        h = tb.StoragePopupHandler(QMainWindow(), None, Wm())
+        old = dict(tb.StoragePopupHandler.last_battery_inputs)
+        try:
+            blank = QLineEdit("")
+            h._save_battery_data(blank, QLineEdit("90"), blank, blank, QDialog(), sweep=True)
+            self.assertEqual(saved["Battery Inputs"], {"efficiency": "90", "sweep": True})
+            h._save_battery_data(QLineEdit("6"), QLineEdit("90"), QLineEdit("3"), QLineEdit("3000"), QDialog())
+            self.assertEqual(saved["Battery Inputs"], {"capacity": "6", "efficiency": "90", "rated_power": "3",
+                                                       "capex": "3000"})
+        finally:
+            tb.StoragePopupHandler.last_battery_inputs.clear()
+            tb.StoragePopupHandler.last_battery_inputs.update(old)
 
 
 def fake_points():
@@ -110,7 +153,7 @@ class SweepWindows(unittest.TestCase):
     def test_results_window_and_summary(self):
         from PyQt5.QtWidgets import QWidget
         from greenadvise.ui.sweep_results import SweepResultsDialog
-        meta = {"Battery Sweep": {"e_min": 0, "e_max": 3, "step": 1, "capex_per_kwh": 400.0, "keep_c_rate": True}}
+        meta = {"Battery Sweep": {"e_min": 0, "e_max": 3, "step": 1, "capex_per_kwh": 400.0, "c_rate": 0.5}}
         sel = {"Battery Inputs": {"capacity": "2", "rated_power": "1"}}
         d = SweepResultsDialog(QWidget(), fake_points(), sel, meta)
         self.assertEqual(d.selected_point().capacity_kwh, 2)          # best row preselected
@@ -145,10 +188,12 @@ class SweepWindows(unittest.TestCase):
         self.assertTrue(wb["Sweep results"]["A4"].font.bold)          # best size highlighted
         self.assertEqual(rows[4][-1], "test warning")
 
-    def test_select_inputs_sweep_mode(self):
+    @staticmethod
+    def _select_inputs(battery, act_on_dialog):
+        """Runs the Select-inputs dialog with demand, price and `battery`; act_on_dialog(d) then Continue."""
         import numpy as np
         from PyQt5.QtCore import QTimer
-        from PyQt5.QtWidgets import QApplication, QCheckBox, QDialog, QLineEdit, QPushButton, QWidget
+        from PyQt5.QtWidgets import QApplication, QCheckBox, QDialog, QPushButton, QWidget
         from greenadvise.ui.run_setup import PrepareData
 
         class Ws:
@@ -156,9 +201,7 @@ class SweepWindows(unittest.TestCase):
                 z = np.ones(8760)
                 return {"Data: Yearly Electricity Data": z, "Input: Yearly Electricity Inputs": {"annual_demand": "4000"},
                         "Data: Single Tariff Data": z * 0.15, "Input: Single Tariff Inputs": {"buyback": "0.6"},
-                        "Input: Battery Inputs": {"capacity": "5", "rated_power": "2.5", "efficiency": "90",
-                                                  "capex": "2000"}}
-        seen = {}
+                        "Input: Battery Inputs": battery}
 
         def act():
             ds = [w for w in QApplication.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible()
@@ -167,17 +210,61 @@ class SweepWindows(unittest.TestCase):
                 QTimer.singleShot(200, act)
                 return
             d = ds[-1]
-            next(cb for cb in d.findChildren(QCheckBox) if cb.text().startswith("Battery size sweep")).click()
-            edits = [e for e in d.findChildren(QLineEdit) if e.isVisible()]
-            seen["to"] = [e.text() for e in edits]
+            act_on_dialog(d)
             next(b for b in d.findChildren(QPushButton) if b.text() == "Continue").click()
+            QTimer.singleShot(300, lambda: d.isVisible() and d.reject())       # refused: close the dialog
 
         QTimer.singleShot(300, act)
-        out = PrepareData(Ws()).run_input_selection_flow(QWidget())
-        self.assertIn("10", seen["to"])                                # To = 2 × 5 kWh
+        return PrepareData(Ws()).run_input_selection_flow(QWidget())
+
+    @staticmethod
+    def _field(d, label):
+        from PyQt5.QtWidgets import QFormLayout
+        for form in d.findChildren(QFormLayout):
+            for r in range(form.rowCount()):
+                lab = form.itemAt(r, QFormLayout.LabelRole)
+                if lab and lab.widget() and lab.widget().text() == label:
+                    return form.itemAt(r, QFormLayout.FieldRole).widget()
+
+    def test_select_inputs_sweep_mode(self):
+        from PyQt5.QtWidgets import QCheckBox
+        seen = {}
+
+        def act(d):
+            next(cb for cb in d.findChildren(QCheckBox) if cb.text().startswith("Battery size sweep")).click()
+            seen["to"], seen["c"] = self._field(d, "To (kWh):").text(), self._field(d, "C-rate (kW per kWh):").text()
+            self._field(d, "Step (kWh):").setText("2")
+            self._field(d, "C-rate (kW per kWh):").setText("0.25")
+
+        out = self._select_inputs({"capacity": "5", "rated_power": "2.5", "efficiency": "90", "capex": "2000"}, act)
+        self.assertEqual((seen["to"], seen["c"]), ("10", "0.5"))       # To = 2 × 5 kWh, C-rate 2.5 / 5
+        s = out["input_metadata"]["Battery Sweep"]
         self.assertEqual(out["input_metadata"]["model_type"], "battery_sweep")
-        self.assertEqual(out["input_metadata"]["Battery Sweep"]["e_max"], 10)
+        self.assertEqual((s["e_max"], s["step"], s["c_rate"]), (10, 2, 0.25))
         self.assertIn("Battery Inputs", out["selected_inputs"])
+
+    def test_sweep_only_battery_starts_in_sweep_mode(self):
+        from PyQt5.QtWidgets import QCheckBox
+        seen = {}
+
+        def act(d):
+            seen["checked"] = next(cb for cb in d.findChildren(QCheckBox)
+                                   if cb.text().startswith("Battery size sweep")).isChecked()
+
+        out = self._select_inputs({"efficiency": "90", "sweep": True}, act)
+        self.assertTrue(seen["checked"])
+        self.assertEqual(out["input_metadata"]["Battery Sweep"]["e_max"], 20)
+
+    def test_sweep_only_battery_refused_in_deterministic_mode(self):
+        import harness as h
+        from PyQt5.QtWidgets import QCheckBox
+        n = len(h.MESSAGE_BOXES)
+
+        def act(d):
+            next(cb for cb in d.findChildren(QCheckBox) if cb.text() == "Deterministic Model").click()
+
+        self.assertIsNone(self._select_inputs({"efficiency": "90", "sweep": True}, act))
+        self.assertTrue(any("saved for a sweep" in b[2] for b in h.MESSAGE_BOXES[n:]))
 
 
 class EndToEnd(unittest.TestCase):
@@ -188,7 +275,7 @@ class EndToEnd(unittest.TestCase):
         win = ResultPanelsInStep._window(None)        # the four result panels without MainWindow's web engine
         sel, meta = harness.CASES["T5_B"]()
         meta["model_type"] = "battery_sweep"
-        meta["Battery Sweep"] = {"e_min": 14, "e_max": 15, "step": 1, "capex_per_kwh": 100.0, "keep_c_rate": True}
+        meta["Battery Sweep"] = {"e_min": 14, "e_max": 15, "step": 1, "capex_per_kwh": 100.0, "c_rate": 0.5}
         win.selected_inputs, win.input_metadata = sel, meta
         SweepPopup(win, sel, meta).exec_()
         dlg = win.sweep_windows[-1]

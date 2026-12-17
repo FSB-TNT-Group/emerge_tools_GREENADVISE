@@ -1374,7 +1374,7 @@ class StoragePopupHandler:
         dialog = QDialog(self.parent)
         remove_qt_help_button(dialog)
         dialog.setWindowTitle("Battery Input")
-        dialog.setFixedSize(400, 270)
+        dialog.setFixedSize(400, 300)
         dialog.setModal(True)
 
         main_layout = QVBoxLayout(dialog)
@@ -1411,6 +1411,19 @@ class StoragePopupHandler:
         capex = QLineEdit(self.last_battery_inputs.get("capex", ""))
         form_layout.addRow("CapEX (€)", capex)
 
+        # sweep: the size is found by "Battery size sweep", so capacity, power and CapEX are not needed here
+        sweep = QCheckBox("Sweep optimization (size, power and CapEX set in the sweep)")
+        sweep.setToolTip("Find the best battery size with the model type 'Battery size sweep' at Start optimization.")
+
+        def on_sweep(on):
+            for f in (capacity, rated_power, capex):
+                f.setEnabled(not on)
+
+        sweep.toggled.connect(on_sweep)
+        sweep.setChecked(bool(self.last_battery_inputs.get("sweep")))
+        on_sweep(sweep.isChecked())
+        form_layout.addRow(sweep)
+
         input_layout.addLayout(form_layout)
         main_layout.addWidget(input_frame)
 
@@ -1418,30 +1431,37 @@ class StoragePopupHandler:
         theme.set_variant(save_btn, "primary")
         save_btn.setFixedWidth(80)
         save_btn.clicked.connect(lambda: forms.numbers_ok(save_btn.window()) and (
-            self._save_battery_data(capacity, efficiency, rated_power, capex, dialog)
+            self._save_battery_data(capacity, efficiency, rated_power, capex, dialog, sweep.isChecked())
         ))
         main_layout.addWidget(save_btn, alignment=Qt.AlignRight)
 
         dialog.exec()
 
-    def _save_battery_data(self, capacity, efficiency, rated_power, capex, dialog):
-        fields = {
-            "Capacity (kWh)": capacity.text(),
-            "Efficiency (%)": efficiency.text(),
-            "Rated Power (kW)": rated_power.text(),
-            "CapEX (€)": capex.text()
-        }
+    def _save_battery_data(self, capacity, efficiency, rated_power, capex, dialog, sweep=False):
+        if sweep:
+            self.validate.validate_battery({"Efficiency (%)": efficiency.text()})
+            self.last_battery_inputs.update({"efficiency": efficiency.text(), "sweep": True})
+            saved = {"efficiency": efficiency.text(), "sweep": True}
+        else:
+            fields = {
+                "Capacity (kWh)": capacity.text(),
+                "Efficiency (%)": efficiency.text(),
+                "Rated Power (kW)": rated_power.text(),
+                "CapEX (€)": capex.text()
+            }
 
-        self.validate.validate_battery(fields)
+            self.validate.validate_battery(fields)
 
-        self.last_battery_inputs.update({
-            "capacity": capacity.text(),
-            "efficiency": efficiency.text(),
-            "rated_power": rated_power.text(),
-            "capex": capex.text()
-        })
+            self.last_battery_inputs.update({
+                "capacity": capacity.text(),
+                "efficiency": efficiency.text(),
+                "rated_power": rated_power.text(),
+                "capex": capex.text(),
+                "sweep": False
+            })
+            saved = {k: v for k, v in self.last_battery_inputs.items() if k != "sweep"}
 
-        self.workspace_manager.update("Input", "Battery Inputs", self.last_battery_inputs, coordinates=False)
+        self.workspace_manager.update("Input", "Battery Inputs", saved, coordinates=False)
         self.workspace_manager.show_success("Battery inputs saved successfully!")
         dialog.accept()
 
@@ -5361,4 +5381,4 @@ class PreviousSystemPopupHandler:
 
 
 if __name__ == '__main__':
-    print('toolbar_buttons is supporting script')
+    print('toolbar_buttons is supporting script')

@@ -783,10 +783,12 @@ After a run, GREENADVISE shows a message, and the report adds a diagnostic line,
 ### 6.10 Battery size sweep
 
 The model type **Battery size sweep (deterministic)** repeats the deterministic run (section 4) for a range of
-battery capacities $E$ (step 1 kWh, at most 50 sizes; default 0 to twice the entered capacity). **The model is not
-changed**: each size is an ordinary run with other battery inputs. For each $E$:
+battery capacities $E$ (default step 1 kWh, at most 50 sizes; default 0 to twice the entered capacity, or 0 to
+20 kWh). **The model is not changed**: each size is an ordinary run with other battery inputs. A battery saved with
+**Sweep optimization** in *Storage → Battery* needs only its efficiency; it can be used by a sweep only. For each $E$:
 
-- capacity $E$; rated power $P(E) = E \cdot P_{in}/E_{in}$ (the C-rate of the entered battery is kept);
+- capacity $E$; rated power $P(E) = C \cdot E$ with the sweep's **C-rate** $C$ (kW per kWh; default
+  $P_{in}/E_{in}$ of the entered battery, else 0.5);
 - battery CAPEX $= c_E \cdot E$ with $c_E$ the sweep's **Battery CapEX (€/kWh)** (default 400 €/kWh, no fixed cost);
   it replaces the CapEX of the battery dialog;
 - $E = 0$ removes the battery from the run (no CAPEX, no battery variables).
@@ -816,7 +818,7 @@ Limitations:
 - **Perfect foresight:** the dispatch of each size knows the whole year in advance (section 4), so the recommended
   size is an upper bound.
 - **No degradation and no discounting**; the cycles per year help judge whether the battery lasts the 20 years.
-- **Fixed C-rate:** power grows with capacity.
+- **Fixed C-rate:** power grows in proportion to capacity.
 - **Battery and heat pump:** the grid energy routed through the battery (section 4.6) can lower the reported benefit
   of larger batteries. A size with a lower reported benefit than a smaller one is shown as computed.
 - **Duration:** one deterministic run per size, about 10–60 s each.

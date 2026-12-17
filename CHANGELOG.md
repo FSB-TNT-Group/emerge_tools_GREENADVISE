@@ -7,9 +7,10 @@ Changes since V1.1. The methods behind every item are described in the
 
 New model type; results of ordinary runs unchanged.
 
-- **Battery size sweep (deterministic)**: runs the deterministic model for every battery size in a range (1 kWh step,
-  C-rate kept, CapEX per kWh) and shows the most profitable size, net value over 20 years, battery benefit against
+- **Battery size sweep (deterministic)**: runs the deterministic model for every battery size in a range (step, C-rate
+  and CapEX per kWh can be set) and shows the most profitable size, net value over 20 years, battery benefit against
   its cost, a table, *Open selected size as run* and Excel export (Technical Manual 6.10, Getting Started Task 6).
+- *Storage → Battery*: **Sweep optimization** saves a battery without a size, for a sweep.
 
 ## V1.2.4 – 2026-12-07
 

@@ -119,27 +119,24 @@ class PrepareData:
         layout.addWidget(model_group)
 
         # battery size sweep settings, shown only with the sweep
-        try:
-            entered_kwh = parse_number((self.workspace.get("Input: Battery Inputs") or {}).get("capacity", 0))
-        except ValueError:
-            entered_kwh = 0
+        battery_ws = self.workspace.get("Input: Battery Inputs") or {}
+        defaults = sweep.default_settings(battery_ws)
         sweep_group = QGroupBox("Battery size sweep")
         sweep_group.setStyleSheet("QGroupBox { font-weight: bold; }")
         sweep_form = QFormLayout(sweep_group)
-        sweep_from = QLineEdit("0")
-        sweep_to = QLineEdit(str(round(2 * entered_kwh)))
-        sweep_step = QLineEdit("1")
-        sweep_step.setReadOnly(True)
-        sweep_capex = QLineEdit("400")
-        sweep_crate = QCheckBox("Keep C-rate of the entered battery")
-        sweep_crate.setChecked(True)
-        sweep_crate.setEnabled(False)
+        sweep_from = QLineEdit(str(defaults.e_min))
+        sweep_to = QLineEdit(str(defaults.e_max))
+        sweep_step = QLineEdit(str(defaults.step))
+        sweep_capex = QLineEdit(f"{defaults.capex_per_kwh:g}")
+        sweep_crate = QLineEdit(f"{defaults.c_rate:.4g}")
+        sweep_crate.setToolTip("Rated power per kWh of capacity: power = C-rate × capacity "
+                               "(default: the entered battery, else 0.5)")
         sweep_info = QLabel()
         sweep_form.addRow("From (kWh):", sweep_from)
         sweep_form.addRow("To (kWh):", sweep_to)
         sweep_form.addRow("Step (kWh):", sweep_step)
         sweep_form.addRow("Battery CapEX (€/kWh):", sweep_capex)
-        sweep_form.addRow(sweep_crate)
+        sweep_form.addRow("C-rate (kW per kWh):", sweep_crate)
         sweep_form.addRow(sweep_info)
         sweep_group.setVisible(False)
         layout.addWidget(sweep_group)
@@ -147,12 +144,13 @@ class PrepareData:
         def update_sweep_info():
             try:
                 n = len(sweep.sizes(sweep.SweepSettings(int(parse_number(sweep_from.text())),
-                                                        int(parse_number(sweep_to.text())))))
+                                                        int(parse_number(sweep_to.text())),
+                                                        int(parse_number(sweep_step.text())))))
                 sweep_info.setText(f"{n} runs, about {max(1, n * 10 // 60)}–{n} min")
             except ValueError:
                 sweep_info.setText("")
 
-        for w in (sweep_from, sweep_to):
+        for w in (sweep_from, sweep_to, sweep_step):
             w.textChanged.connect(update_sweep_info)
         update_sweep_info()
 
@@ -350,6 +348,8 @@ class PrepareData:
             self.groups[label] = checkboxes
 
         refresh_input_checkboxes()
+        if sweep.sweep_only(battery_ws):
+            on_model_change(sweep_cb)              # battery saved for a sweep: start in sweep mode
 
         btn_layout = QHBoxLayout()
         continue_btn = QPushButton("Continue")
@@ -446,13 +446,22 @@ class PrepareData:
             if not PrepareData.validate_selected_inputs(self.dialog, selected):
                 return
 
+            if not sweep_cb.isChecked() and sweep.sweep_only(selected.get("Battery Inputs")):
+                QMessageBox.warning(self.dialog, "Battery size sweep",
+                                    "The battery is saved for a sweep (no size entered). Choose 'Battery size sweep', "
+                                    "or untick the battery, or enter its size in Storage → Battery.")
+                return
+
             if sweep_cb.isChecked():
                 try:
                     settings = sweep.SweepSettings(int(parse_number(sweep_from.text())),
                                                    int(parse_number(sweep_to.text())),
-                                                   capex_per_kwh=parse_number(sweep_capex.text()))
+                                                   int(parse_number(sweep_step.text())),
+                                                   capex_per_kwh=parse_number(sweep_capex.text()),
+                                                   c_rate=parse_number(sweep_crate.text()))
                 except ValueError:
-                    QMessageBox.warning(self.dialog, "Battery size sweep", "From, To and Battery CapEX must be numbers.")
+                    QMessageBox.warning(self.dialog, "Battery size sweep",
+                                        "From, To, Step, Battery CapEX and C-rate must be numbers.")
                     return
                 try:
                     sweep.validate(selected, settings)

@@ -18,9 +18,9 @@ BATTERY = "Battery Inputs"
 class SweepSettings:
     e_min: int                      # kWh
     e_max: int                      # kWh
-    step: int = 1                   # kWh, fixed in v1
+    step: int = 1                   # kWh
     capex_per_kwh: float = 400.0
-    keep_c_rate: bool = True
+    c_rate: float = 0.5             # rated power per kWh of capacity [kW/kWh]
 
 
 @dataclass
@@ -51,22 +51,34 @@ def sizes(settings):
 
 
 def entered_battery(selected_inputs):
-    """(capacity kWh, rated power kW) of the entered battery."""
+    """(capacity kWh, rated power kW) of the entered battery; 0 when not entered (battery saved for a sweep only)."""
     b = selected_inputs.get(BATTERY) or {}
-    return parse_number(b.get("capacity", 0)), parse_number(b.get("rated_power", 0))
+    return tuple(parse_number(b.get(k) or 0) for k in ("capacity", "rated_power"))
+
+
+def sweep_only(battery_inputs):
+    """True for a battery saved with 'Sweep optimization' (no size entered: only a sweep can use it)."""
+    return bool((battery_inputs or {}).get("sweep"))
+
+
+def default_settings(battery_inputs):
+    """Defaults of the sweep form: 0 to 2 × the entered size (20 kWh if none), C-rate of the entered battery."""
+    try:
+        cap, power = entered_battery({BATTERY: battery_inputs})
+    except ValueError:
+        cap = power = 0.0
+    if sweep_only(battery_inputs) or cap <= 0:
+        return SweepSettings(0, 20)
+    return SweepSettings(0, max(1, round(2 * cap)), c_rate=power / cap if power > 0 else 0.5)
 
 
 def validate(selected_inputs, settings):
     """Raises ValueError with a message for the user when the sweep cannot run."""
     if BATTERY not in selected_inputs:
         raise ValueError("Select a battery to run a size sweep.")
-    try:
-        cap, power = entered_battery(selected_inputs)
-    except ValueError:
-        raise ValueError("Battery capacity and rated power must be numbers.") from None
     errors = []
-    if cap <= 0 or power <= 0:
-        errors.append("The entered battery needs a capacity and rated power above 0 (they set the C-rate).")
+    if settings.c_rate <= 0:
+        errors.append("C-rate must be above 0 kW/kWh.")
     if settings.step <= 0:
         errors.append("Step must be above 0 kWh.")
     if not 0 <= settings.e_min < settings.e_max:
@@ -84,18 +96,18 @@ def _num(x):
 
 
 def make_inputs(selected_inputs, metadata, E, settings):
-    """Deep copies for size E: capacity E, power E · entered C-rate, CapEX capex_per_kwh · E.
+    """Deep copies for size E: capacity E, power E · c_rate, CapEX capex_per_kwh · E.
     E == 0 removes the battery from both (else kpi would still count its CapEX)."""
     sel, meta = copy.deepcopy(selected_inputs), copy.deepcopy(metadata)
     if E == 0:
         sel.pop(BATTERY, None)
         meta.pop(BATTERY, None)
         return sel, meta
-    cap, power = entered_battery(selected_inputs)
     for d in (sel, meta):
         if BATTERY in d:
-            d[BATTERY] = dict(d[BATTERY], capacity=_num(E), rated_power=_num(E * power / cap),
+            d[BATTERY] = dict(d[BATTERY], capacity=_num(E), rated_power=_num(E * settings.c_rate),
                               capex=_num(settings.capex_per_kwh * E))
+            d[BATTERY].pop("sweep", None)                         # a fixed size now: an ordinary battery
     return sel, meta
 
 
@@ -108,8 +120,7 @@ def run_point(selected_inputs, metadata, E, settings, should_stop=lambda: False)
     A failed solve is written into the point's warnings; Cancelled is raised."""
     from greenadvise.optimization import deterministic as det     # Qt module: imported only when solving
     sel, meta = make_inputs(selected_inputs, metadata, E, settings)
-    cap, power = entered_battery(selected_inputs)
-    point = SweepPoint(capacity_kwh=float(E), power_kw=E * power / cap if E else 0.0,
+    point = SweepPoint(capacity_kwh=float(E), power_kw=E * settings.c_rate,
                        battery_capex=settings.capex_per_kwh * E)
     try:
         prep = det.OptimizationInputPreparator(sel)

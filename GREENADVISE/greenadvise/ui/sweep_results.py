@@ -94,8 +94,9 @@ class SweepResultsDialog(QDialog):
             ax.plot([self.best.capacity_kwh], [self.best.net_20y], "o", color=SERIES_COLORS[1], markersize=8,
                     label=f"best: {self.best.capacity_kwh:g} kWh")
             ax.yaxis.set_major_formatter(_number_formatter(y))
-        ax.axvline(self.entered_kwh, color="#52606D", linestyle="--", linewidth=1,
-                   label=f"entered: {self.entered_kwh:g} kWh")
+        if self.entered_kwh > 0:                       # none when the battery was saved for a sweep only
+            ax.axvline(self.entered_kwh, color="#52606D", linestyle="--", linewidth=1,
+                       label=f"entered: {self.entered_kwh:g} kWh")
         ax.axhline(0, color="#52606D", linewidth=0.6)
         ax.set_title(f"Net value over {kpi.YEARS} years", fontsize=10)
         ax.set_xlabel("Battery capacity [kWh]", fontsize=9)
